@@ -1,0 +1,173 @@
+namespace liquid
+
+fn traced(d: str) -> Shape fails { Wrong } {
+    let t = Trace {}
+    t.path(d)?
+    t.into_shape()
+}
+
+fn box_of(s: Shape) -> (f64, f64, f64, f64) {
+    let (a, b, c, d) = (s.runs[0].x, s.runs[0].y, s.runs[0].x, s.runs[0].y)
+    for r in s.runs {
+        a = std.f64.min(a, r.x)
+        b = std.f64.min(b, r.y)
+        c = std.f64.max(c, r.x)
+        d = std.f64.max(d, r.y)
+    }
+    (a, b, c, d)
+}
+
+fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
+
+/// The exact distance the shader reads at a point of the canvas.
+fn far_at(s: Scene, f: Field, x: f32, y: f32) -> f32 { edge_at(Pane {}.lay(f, Place {}), s.fields.store, x, y).far }
+
+fn why(text: str) -> (u64, str) {
+    try { let _ = Plan.read(text)? } catch { Wrong { line, why } => return (line, why) }
+    (0, "")
+}
+
+test "a path means the same however it is written" {
+    let (a, b, c, d) = box_of(traced("M4 5h10v6H4z")?)
+    assert(a == 4.0 && b == 5.0 && c == 14.0 && d == 11.0)
+    let (e, f, g, h) = box_of(traced("m4,5 10,0 0,6-10 0")?)
+    assert(e == 4.0 && f == 5.0 && g == 14.0 && h == 11.0)
+    // Numbers and arc flags that run into each other.
+    let (i, j, k, l) = box_of(traced("M2 12a10 10 0 0120 0a10 10 0 01-20 0")?)
+    assert(near(i, 2.0, 0.01) && near(j, 2.0, 0.01) && near(k, 22.0, 0.01) && near(l, 22.0, 0.01))
+    let (_, m, _, _) = box_of(traced("M0 0Q5-10 10 0T20 0L20 .5.5.5")?)
+    assert(near(m, -5.0, 0.01))
+}
+
+test "a broken path says where" {
+    for d in ["L4 4", "M4", "M4 4 X", "M1 1A2 2 0 3 1 4 4", "4 4", "M1e999 0"] {
+        let bad = false
+        try { let _ = traced(d)? } catch { Wrong { why, .. } => { bad = !why.is_empty() } }
+        assert(bad)
+    }
+}
+
+test "distances are exact away from corners" {
+    let s = Scene {}
+    let t = Trace {}
+    t.round(12.0, 12.0, 6.0, 6.0)
+    let f = s.fields.add([t.into_shape()], 12.0)
+    for i in 0..16u64 {
+        let (sn, cs) = (i.to_f32() * 0.3926991).sin_cos()
+        for r in [4.0f32, 5.5, 6.0, 6.5, 8.0] { assert((far_at(s, f, 12.0 + cs * r, 12.0 + sn * r) - (r - 6.0)).abs() < 0.02) }
+    }
+}
+
+test "a union leaves no line inside" {
+    let s = Scene {}
+    let f = s.fields.add([traced("M4 9h10v6H4z")?, traced("M10 9h10v6H10z")?], 10.0)
+    // Both ends lie across the other one here. The nearest edge is the top or the bottom, 3 away.
+    assert(near(far_at(s, f, 10.0, 12.0).to_f64(), -2.95, 0.12))
+    assert(near(far_at(s, f, 14.0, 12.0).to_f64(), -2.95, 0.12))
+    // A crossing at an angle leaves nothing either: the edge there is the union's own.
+    let g = s.fields.add([traced("M11 4h2v12h-2z")?, traced("M4 11.03h16v2H4z")?], 11.0)
+    assert(far_at(s, g, 12.0, 12.03) < -1.2)
+}
+
+test "a cut leaves a hole and an invert swaps" {
+    let s = Scene {}
+    let hole = traced("M9 9h6v6H9z")?
+    hole.join = .Cut
+    let f = s.fields.add([traced("M4 4h16v16H4z")?, hole], 8.0)
+    assert(far_at(s, f, 12.0, 12.0) > 2.5)
+    assert(far_at(s, f, 6.0, 12.0) < -1.5)
+    let swap = traced("M12 4h16v16H12z")?
+    swap.join = .Invert
+    let g = s.fields.add([traced("M4 4h16v16H4z")?, swap], 8.0)
+    assert(far_at(s, g, 16.0, 12.0) > 2.0)
+    assert(far_at(s, g, 24.0, 12.0) < -2.0)
+}
+
+test "a squeezed shape keeps true distances at its sides" {
+    let s = Scene {}
+    let t = Trace {}
+    t.round(12.0, 12.0, 6.0, 6.0)
+    let f = s.fields.add([t.into_shape()], 12.0)
+    let p = Pane {}.lay(f, Place { a: 0.5, e: 6.0 })
+    assert((edge_at(p, s.fields.store, 15.5, 12.0).far - 0.5).abs() < 0.03)
+    assert((edge_at(p, s.fields.store, 12.0, 18.5).far - 0.5).abs() < 0.03)
+}
+
+test "a spring starts at rest, passes its mark and settles" {
+    assert(spring(180.0, 14.0, 0.0) == 0.0)
+    assert(spring(180.0, 14.0, 0.001) < 0.001)
+    let top: f64 = 0.0
+    for i in 0..200u64 { top = std.f64.max(top, spring(180.0, 14.0, i.to_f64() * 0.01)) }
+    assert(top > 1.05 && top < 1.4)
+    let m = Move { from: 3.0, to: 9.0, start: 0.5, ease: .Spring }
+    assert(m.at(0.2) == 3.0 && near(m.at(m.done()), 9.0, 0.01))
+    // Heavy damping creeps up and never passes. The two formulas meet in the middle.
+    for i in 1..200u64 { assert(spring(100.0, 40.0, i.to_f64() * 0.02) <= 1.0) }
+    assert(near(spring(100.0, 19.99, 0.2), spring(100.0, 20.0, 0.2), 0.001) && near(spring(100.0, 20.01, 0.2), spring(100.0, 20.0, 0.2), 0.001))
+}
+
+test "a scene is read, and its mistakes are named with their line" {
+    let p = Plan.read("canvas 20 10\nback #000\n// two that fuse\nglass a #f00 fuse 2\n  circle 6 5 3\nglass b #0f0 #001000 body 0.5\n  rect 9 2 8 6 2\n  cut circle 13 5 1\n  move y from -9 to 0 at 0.5 spring 180 14\n")?
+    assert(p.wide == 20.0 && p.sheets.len() == 2 && p.sheets[0].pane.joined == 1 && p.sheets[1].shapes.len() == 2)
+    assert(p.lasts() > 1.0 && p.lasts() < 3.0)
+    let (a, b) = why("glass a #f00\n  circle 6 5 3\n  wobble 3\n")
+    assert(a == 3 && b.contains("wobble"))
+    let (c, d) = why("glass a #f00 shine 3\n  circle 1 1 1")
+    assert(c == 1 && d.contains("rim-top"))
+    assert(why("circle 1 1 1").0 == 1 && why("glass a red\ncircle 1 1 1").0 == 1 && why("glass a #f00").0 == 1 && why("").1.contains("no glass"))
+    assert(why("glass a #f00 fuse 2\ncircle 1 1 1").1.contains("fuse"))
+    assert(why("glass a #f00\ncircle 1 1 1\nmove x from 0 to 1 at 0 spring 0 0").0 == 3)
+}
+
+fn drawn(text: str, time: f64) -> Picture needs { std.tasks.Tasks } fails { Wrong } {
+    let p = Plan.read(text)?
+    let s = Scene {}
+    p.make(mut s, 96)
+    p.pose(mut s, time, 96)
+    s.draw(96, 96)
+}
+
+fn px(p: Picture, x: u64, y: u64, c: u64) -> i64 { p.px[(y * p.wide + x) * 4 + c].to_i64() }
+
+test "two parts grow a neck before they touch" {
+    provide { std.tasks.PoolTasks } {
+        let two = "\n circle 7 12 4\nglass b #f00\n circle 17 12 4\n"
+        assert(px(drawn("glass a #f00 shade 0 line 0$two", 0.0)?, 48, 48, 3) == 0)
+        assert(px(drawn("glass a #f00 shade 0 line 0 fuse 6$two", 0.0)?, 48, 48, 3) > 90)
+    }
+}
+
+test "glass bends a line behind its edge and leaves the middle straight" {
+    provide { std.tasks.PoolTasks } {
+        let under = "back #000\nglass bar #fff #fff body 1 hide 1 bend 0 shade 0 line 0 rim 0 sheen 0\n rect 0 14.6 24 1\nglass lens #000 body 0 hide 0 frost 0 shade 0 line 0 rim 0.001 sheen 0 bevel 3 bend"
+        let flat = drawn("$under 0\n circle 12 12 6\n", 0.0)?
+        let bent = drawn("$under 2\n circle 12 12 6\n", 0.0)?
+        let moved: i64 = 0
+        for y in 0..96u64 { moved += (px(flat, 28, y, 0) - px(bent, 28, y, 0)).abs() }
+        assert(moved > 300)
+        let middle: i64 = 0
+        for y in 40..52u64 { middle += (px(flat, 48, y, 0) - px(bent, 48, y, 0)).abs() }
+        assert(middle < 12)
+    }
+}
+
+test "a see-through picture keeps the colour of the light" {
+    provide { std.tasks.PoolTasks } {
+        let p = drawn("glass a #ff8040 #ff8040 body 0.6 hide 0.1 rim 0.001 sheen 0 line 0 shade 0\n circle 12 12 8\n", 0.0)?
+        // Six tenths of the light of the colour, laid on black, whatever share of it is opacity.
+        let a = px(p, 48, 48, 3).to_f64() / 255.0
+        let green = from_screen(px(p, 48, 48, 1).to_f32() / 255.0).to_f64() * a
+        assert(near(green, 0.6 * from_screen(128.0 / 255.0).to_f64(), 0.01) && px(p, 48, 48, 0) >= 254)
+    }
+}
+
+test "a picture and a film are PNG files that hold every pixel" {
+    let a = Picture { wide: 3, high: 2, px: [(i * 11).to_u8() for i in 0..24u64] }
+    let b = Picture { wide: 3, high: 2, px: a.px.clone() }
+    b.px[20] = 1
+    let one = a.png()
+    assert(one[0] == 137 && one[1] == 'P')
+    let film = apng([a, b], 60, false)
+    let text = std.text.from_utf8_lossy(film)
+    assert(text.contains("acTL") && text.contains("fcTL") && text.contains("fdAT"))
+}

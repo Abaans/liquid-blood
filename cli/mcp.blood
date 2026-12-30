@@ -1,0 +1,183 @@
+/// `liquid-blood mcp`: the same verbs for agents that speak the Model Context Protocol.
+///
+/// One JSON-RPC message to a line on stdin, one answer to a line on stdout, until stdin closes.
+/// A tool call becomes a command line and runs through `answer`, so an agent gets the
+/// same checks and the same JSON whichever way it asks.
+namespace liquid.cli
+
+/// Versions of the protocol this server answers with; the first is the newest.
+const MCP_VERSIONS: [str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+const MCP_LINE: u64 = 64000000
+
+/// One thing a tool can be told: its name, its JSON type and what it means.
+struct Slot { pub name: str, pub kind: str, pub about: str, pub must: bool = false }
+/// A tool, the verb it runs and what it takes. `scene` goes in on stdin.
+struct Tool { pub name: str, pub verb: str, pub about: str, pub reads: bool, pub slots: Vec<Slot> }
+
+fn tools() -> Vec<Tool> {
+    let scene = Slot { name: "scene", kind: "string", about: "The scene's text, as the guide describes it", must: true }
+    let size = Slot { name: "size", kind: "integer", about: "Width in pixels, 512 if you leave it out" }
+    [
+        Tool { name: "glass_guide", verb: "guide", reads: true, about: "The scene language and the workflow. Read it once before you write a scene.", slots: [] }
+        Tool { name: "glass_check", verb: "check", reads: true, about: "Read a scene and say what is in it, or what is wrong and on which line.", slots: [scene.clone()] }
+        Tool { name: "glass_draw", verb: "draw", reads: false, about: "Draw one moment of a scene. The picture comes back so you can look at it. Name `out` to keep the file.", slots: [scene.clone(), size.clone(), Slot { name: "time", kind: "number", about: "The moment, in seconds. Without it, the scene at rest" }, Slot { name: "out", kind: "string", about: "Write the PNG here" }] }
+        Tool { name: "glass_film", verb: "film", reads: false, about: "Draw a scene as it moves, as one animated PNG or a folder of frames.", slots: [scene, size, Slot { name: "out", kind: "string", about: "A .png for one animated file, or a folder for numbered frames", must: true }, Slot { name: "fps", kind: "integer", about: "Frames a second, 60 if you leave it out" }, Slot { name: "seconds", kind: "number", about: "How long. Without it, until everything rests" }, Slot { name: "once", kind: "boolean", about: "Play once instead of round and round" }] }
+    ]
+}
+
+/// Text as a JSON string, quotes and all.
+fn quoted(s: str) -> str { std.json.encode(s) }
+
+fn schema(t: Tool) -> str {
+    let fields = std.text.join(["${quoted(s.name)}:{\"type\":${quoted(s.kind)},\"description\":${quoted(s.about)}}" for s in t.slots], ",")
+    let must = std.text.join([quoted(s.name) for s in t.slots if s.must], ",")
+    "{\"type\":\"object\",\"properties\":{$fields},\"required\":[$must],\"additionalProperties\":false}"
+}
+
+fn tool_list() -> str {
+    let rows = ["{\"name\":${quoted(t.name)},\"description\":${quoted(t.about)},\"inputSchema\":${schema(t)},\"annotations\":{\"readOnlyHint\":${t.reads},\"openWorldHint\":false}}" for t in tools()]
+    "{\"tools\":[${std.text.join(rows, ",")}]}"
+}
+
+fn member(v: std.json.Value, name: str) -> Option<std.json.Value> {
+    if v is .Object { keys, values } { for i in 0..keys.len() { if keys[i] == name { return .Some(values[i].clone()) } } }
+    .None
+}
+/// A value as one word of a command line, or nothing when it is null, false or empty.
+fn word(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => if value.is_empty() { .None } else { .Some(value.clone()) }
+        .Number { value: _ } => .Some(std.json.encode(v))
+        .Bool { value } => if value { .Some("true") } else { .None }
+        _ => .None
+    }
+}
+fn text_at(v: std.json.Value, name: str) -> str { if member(v, name) is .Some(x) { word(x) ?? "" } else { "" } }
+
+/// The command line for a call, or what is wrong with it.
+struct Line { pub words: Vec<str>, pub wrong: str }
+fn line_for(t: Tool, given: std.json.Value) -> Line {
+    let known = [s.name.clone() for s in t.slots]
+    if given is .Object { keys, .. } { for i in 0..keys.len() { if !known.contains(keys[i]) { return Line { words: [], wrong: "`${t.name}` has no `${keys[i]}`; it takes ${std.text.join(known, ", ")}" } } } }
+    let words: Vec<str> = [t.verb.clone(), "--json"]
+    for s in t.slots {
+        let w = text_at(given, s.name)
+        if w.is_empty() { if s.must { return Line { words: [], wrong: "`${s.name}` is missing: ${s.about}" } }; continue }
+        if s.name == "scene" { continue }
+        words.push(if s.kind == "boolean" { "--${s.name}" } else { "--${s.name}=$w" })
+    }
+    if t.verb != "guide" { words.push("-") }
+    Line { words, wrong: "" }
+}
+
+const B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+fn base64(b: [u8]) -> str {
+    let map: [u8] = B64
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        let left = b.len() - i
+        let n = b[i].to_u64() * 65536 + (if left > 1 { b[i + 1].to_u64() * 256 } else { 0 }) + (if left > 2 { b[i + 2].to_u64() } else { 0 })
+        out.push(map[n / 262144])
+        out.push(map[n / 4096 % 64])
+        out.push(if left > 1 { map[n / 64 % 64] } else { '=' })
+        out.push(if left > 2 { map[n % 64] } else { '=' })
+        i += 3
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+fn said(text: str, picture: str, bad: bool) -> str {
+    let image = if picture.is_empty() { "" } else { ",{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"$picture\"}" }
+    "{\"content\":[{\"type\":\"text\",\"text\":${quoted(text)}}$image],\"isError\":$bad}"
+}
+
+/// Runs one tool. A picture goes through a file of its own, which is gone again afterwards.
+fn call(name: str, given: std.json.Value, turn: u64) -> str needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks, liquid.metal.Metal } {
+    let all = tools()
+    let found: Option<Tool> = .None
+    for t in all { if t.name == name { found = .Some(t.clone()) } }
+    let .Some(t) = found else { return said("there is no tool named `$name`; try ${std.text.join([x.name.clone() for x in all], ", ")}", "", true) }
+    let line = line_for(t, given)
+    if !line.wrong.is_empty() { return said(line.wrong, "", true) }
+    let input = text_at(given, "scene")
+    if t.verb != "draw" {
+        let (code, text) = spoken(line.words, input)
+        return said(text, "", code != 0)
+    }
+    let kept = text_at(given, "out")
+    if !kept.is_empty() {
+        let (code, text) = spoken(line.words, input)
+        return said(text, if code == 0 { base64((try std.sys.Fs.read(kept)).ok() ?? []) } else { "" }, code != 0)
+    }
+    let dir = try { std.r#test.TempDir.with_prefix("liquid-blood")? } catch { _ => return said("there is no folder for temporary files", "", true) }
+    let picture = "${dir.path()}/$turn.png"
+    let words: Vec<str> = [t.verb.clone(), "--out=$picture"]
+    for w in line.words[1..] { words.push(w.clone()) }
+    let (code, text) = spoken(words, input)
+    let data = if code == 0 { base64((try std.sys.Fs.read(picture)).ok() ?? []) } else { "" }
+    let _ = try dir.close()
+    said(text.replace(picture, "the picture below"), data, code != 0)
+}
+
+/// One command line with its input, and what it printed.
+fn spoken(words: Vec<str>, input: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks, liquid.metal.Metal } {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text(input)
+        let code = answer([std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in words])
+        (code, (try std.sys.Stdio.Capture.stdout_text()).ok() ?? "")
+    }
+}
+
+fn reply(id: str, body: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$body}\n" }
+fn refusal(id: str, code: i64, why: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${quoted(why)}}}\n" }
+
+/// The answer to one message, or nothing for a notification.
+pub fn mcp_answer(line: str, turn: u64) -> str needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks, liquid.metal.Metal } {
+    let .Some(m) = (try std.json.decode_value_bytes(std.bytes.of_str(line), 64)).ok() else { return refusal("null", -32700, "that line is not JSON") }
+    if !(m is .Object { .. }) { return refusal("null", -32600, "a message is one JSON object") }
+    let method = text_at(m, "method")
+    let .Some(given_id) = member(m, "id") else { return "" }
+    let id = std.json.encode(given_id)
+    if method.is_empty() { return if member(m, "result") is .Some(_) || member(m, "error") is .Some(_) { "" } else { refusal(id, -32600, "the message names no method") } }
+    let params = member(m, "params") ?? std.json.Value.Null
+    match method {
+        "initialize" => {
+            let asked = text_at(params, "protocolVersion")
+            let version = if [true for v in MCP_VERSIONS if v == asked].len() > 0 { asked } else { MCP_VERSIONS[0].clone() }
+            reply(id, "{\"protocolVersion\":${quoted(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"liquid-blood\",\"title\":\"Liquid Blood\",\"version\":\"$VERSION\"},\"instructions\":${quoted(MCP_HOW)}}")
+        }
+        "ping" => reply(id, "{}")
+        "tools/list" => reply(id, tool_list())
+        "tools/call" => {
+            let name = text_at(params, "name")
+            reply(id, call(name, member(params, "arguments") ?? std.json.Value.Null, turn))
+        }
+        _ => refusal(id, -32601, "there is no method `$method`")
+    }
+}
+const MCP_HOW: str = "Liquid Blood draws glass from short text scenes. Read glass_guide once, write a scene, draw it with glass_draw and look at the picture that comes back. Change the scene until it looks right, then use glass_film for motion."
+
+/// Answers until stdin closes.
+fn mcp() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } {
+    let held: std.bytes.Bytes = std.bytes.Bytes.new()
+    let turn: u64 = 0
+    while true {
+        let got = (try std.sys.Stdio.read_in(mut held)).ok() ?? 0
+        if got == 0 { return 0 }
+        while true {
+            let b: [u8] = held
+            let end = b.len()
+            for i in 0..b.len() { if b[i] == '\n' { end = i; break } }
+            if end == b.len() { break }
+            let line = std.text.from_utf8_lossy(b[0..end]).trim().clone()
+            held = std.bytes.Bytes.from_vec(b[end + 1..b.len()].to_vec())
+            if line.is_empty() { continue }
+            turn += 1
+            let text = mcp_answer(line, turn)
+            if !text.is_empty() { if (try std.sys.Stdio.write_out(std.bytes.of_str(text))) is .Err(_) { return 0 } }
+        }
+        if held.len() > MCP_LINE { std.sys.Stdio.eprintln("liquid-blood: a message is longer than 64 MB"); return 2 }
+    }
+    0
+}

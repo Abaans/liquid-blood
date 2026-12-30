@@ -1,0 +1,21 @@
+// A drop falls into a coin and becomes part of it. Then the coin turns over.
+canvas 24 24
+back #17171b #08080a
+
+glass stripe #c9c9d2 #8b8b96 body 0.8 hide 0.8 bend 0 rim 0 line 0 shade 0 sheen 0
+  rect 0 9 24 1.2
+  rect 0 13.8 24 1.2
+
+glass drop #f2142a bevel 2.4 bend 2 hide 0.35 fuse 3
+  circle 12 12 2.1
+  move y from -16 to 0 at 0 for 0.6 fall
+
+glass coin #f2142a bevel 2.4 bend 2 hide 0.35
+  circle 12 12 6.6
+  move scale from 0.94 to 1 at 0.52 spring 260 9
+  move flip from 0 to 360 at 1.5 for 1.1 smooth
+
+glass sign #ffdada #e89a9a body 0.8 hide 0.6 bevel 0.6 bend 0.4 drop 0.3 soft 0.6
+  rect 11.3 8 1.4 8 0.7
+  move present from 0 to 1 at 0.9 for 0.3 smooth
+  move flip from 0 to 360 at 1.5 for 1.1 smooth

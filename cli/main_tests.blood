@@ -1,0 +1,98 @@
+namespace liquid.cli
+
+fn ran(words: Vec<str>, input: str) -> (u8, str) needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks, liquid.metal.Metal } { spoken(words, input) }
+
+test "the first scene draws and films, and the processor and the drawer agree" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.tasks.PoolTasks, liquid.metal.Metal } {
+        let dir = std.r#test.TempDir.with_prefix("liquid")?
+        let at = dir.path().clone()
+        defer { let _ = try dir.close() }
+        assert(ran(["new", "$at/a.glass"], "").0 == 0)
+        assert(ran(["new", "$at/a.glass"], "").0 == 2)
+        assert(ran(["draw", "$at/a.glass", "--size=64", "--out=$at/a.png", "--json"], "").0 == 0)
+        assert(std.sys.Fs.read("$at/a.png")?.len() > 500)
+        let (code, text) = ran(["film", "$at/a.glass", "--size=32", "--fps=10", "--out=$at/f", "--json"], "")
+        assert(code == 0 && text.contains("\"ok\":true"))
+        assert(std.sys.Fs.exists("$at/f/00000.png")? && std.sys.Fs.exists("$at/f/00020.png")?)
+
+        // Whatever draws here, the picture is the processor's, give or take one step in 255 but for a few pixels.
+        let p = liquid.Plan.read(FIRST)?
+        let s = liquid.Scene {}
+        p.make(mut s, 200)
+        for t in [0.3f64, 0.62, 1.8, 3.0] {
+            p.pose(mut s, t, 200)
+            let a = s.draw(200, 200)
+            let d = Drawer.open(false)
+            let b = d.draw(s, 200, 200)?
+            let off: u64 = 0
+            for i in 0..a.px.len() { if (a.px[i].to_i64() - b.px[i].to_i64()).abs() > 1 { off += 1 } }
+            assert(off < 40)
+        }
+    }
+}
+
+test "a mistake exits 1 with its line, and a missing file exits 2" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.tasks.PoolTasks, liquid.metal.Metal } {
+        let (code, text) = ran(["check", "-", "--json"], "glass a #f00\n circle 1 1\n")
+        assert(code == 1 && text.contains("\"line\":2"))
+        assert(ran(["check", "/nowhere/at/all.glass", "--json"], "").0 == 2)
+        assert(ran(["draw", "-", "--size=0"], FIRST).0 == 2)
+        assert(ran(["film", "-", "--out=x.png"], "glass a #f00\n circle 9 9 3\n").0 == 2)
+    }
+}
+
+test "the guide names every setting" { for (n, _) in liquid.NUMBERS { assert(GUIDE.contains("`$n`")) } }
+
+test "every scene in the guide reads" {
+    let from = GUIDE.find("<<'GLASS'\n")? + 10
+    let end = GUIDE.find_from("\nGLASS\n", from)?
+    let _ = liquid.Plan.read(GUIDE[from..end])?
+    let start = GUIDE.find("canvas 24 24\n")?
+    let stop = GUIDE.find_from("```", start)?
+    let _ = liquid.Plan.read(GUIDE[start..stop])?
+}
+
+test "the server lists its tools, draws, and hands the picture back" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.tasks.PoolTasks, liquid.metal.Metal } {
+        assert(mcp_answer("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", 1).contains("glass_draw"))
+        let good = mcp_answer("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"glass_draw\",\"arguments\":{\"size\":48,\"scene\":\"glass a #f00\\n circle 12 12 6\"}}}", 2)
+        assert(good.contains("image/png") && good.contains("iVBORw0KGgo") && good.contains("\"isError\":false"))
+        let bad = mcp_answer("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"glass_draw\",\"arguments\":{\"scene\":\"glass a\"}}}", 3)
+        assert(bad.contains("\"isError\":true") && !bad.contains("image/png"))
+        assert(mcp_answer("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"glass_draw\",\"arguments\":{\"shape\":1}}}", 4).contains("has no `shape`"))
+        assert(mcp_answer("nonsense", 5).contains("-32700"))
+    }
+}
+
+test "the skill goes to both homes and leaves a stranger's alone" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let dir = std.r#test.TempDir.with_prefix("liquid")?
+        let at = dir.path().clone()
+        defer { let _ = try dir.close() }
+        assert(install_skill(at, false)?.len() == 2)
+        assert(std.sys.Fs.read_text("$at/.claude/skills/liquid-blood/SKILL.md")? == SKILL)
+        std.sys.write_text("$at/.agents/skills/liquid-blood/SKILL.md", "name: other\n")?
+        let kept = false
+        try { let _ = install_skill(at, false)? } catch { Stopped { .. } => { kept = true } }
+        assert(kept)
+    }
+}
+
+test "every command in the guide and the skill is one the program knows" {
+    for text in [GUIDE, SKILL] {
+        for raw in text.split("\n") {
+            let line = raw.trim()
+            if !line.starts_with("liquid-blood ") { continue }
+            let words: Vec<std.bytes.Bytes> = []
+            for w in line.split(" ")[1..] {
+                if w.starts_with("<<") { break }
+                words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(w)))
+            }
+            let known = true
+            try { let _ = cli.parse_versioned_bytes<Verb>("liquid-blood", VERSION, words)? } catch { _ => { known = false } }
+            assert(known)
+        }
+    }
+}
+
+test "numbers are written plainly" { assert(plain(24.0) == "24" && plain(2.6) == "2.6" && plain(0.05) == "0.05" && plain(1.257) == "1.26") }

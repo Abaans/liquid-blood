@@ -229,7 +229,8 @@ static float4 glass_pixel(View view, device const Pane * panes, device const flo
     auto behind = back_light(view, under, ray.x, ray.y, ray.wide);
     auto sum = (ray.seen + (ray.through * behind));
     auto through = (((lane(ray.through, 0) + lane(ray.through, 1)) + lane(ray.through, 2)) / 3.0f);
-    auto solid = (1.0f - (through * (1.0f - lane(behind, 3))));
+    auto bright = most(lane(sum, 0), most(lane(sum, 1), lane(sum, 2)));
+    auto solid = most((1.0f - (through * (1.0f - lane(behind, 3)))), bright);
     return light(lane(sum, 0), lane(sum, 1), lane(sum, 2), within(solid, 0.0f, 1.0f));
 }
 static Pane mix_panes(Pane a, Pane b, float t) {

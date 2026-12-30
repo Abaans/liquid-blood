@@ -1,0 +1,61 @@
+/// `liquid-blood skill`: teaches the agents on this computer to use Liquid Blood.
+namespace liquid.cli
+
+@derive(cli.Command)
+pub struct SkillOpts {
+    @cli.Command(positional: true, value_name: "install", help: "Write it where your agents look; without it the skill is printed")
+    action: Option<str>,
+    @cli.Command(help: "Only for the project in this folder")
+    project: bool = false,
+    @cli.Command(help: "Replace a skill of this name that somebody else wrote")
+    force: bool = false,
+    json: bool = false,
+}
+@derive(cli.Command)
+pub struct McpOpts {}
+
+@derive(std.Json)
+pub struct SkillOut { pub ok: bool, pub files: Vec<str>, pub agents: Vec<str>, pub mcp: Vec<str> }
+
+/// Claude Code reads its own folder. The others share one.
+const SKILL_HOMES: [(str, str); 2] = [(".claude/skills", "Claude Code"), (".agents/skills", "Codex, Cursor, Gemini CLI and others")]
+const SKILL_MARK: str = "name: liquid-blood\n"
+
+fn skill(o: SkillOpts) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stopped } {
+    let .Some(action) = o.action else {
+        if o.json { say_json(TextOut { ok: true, text: SKILL }) } else { say(SKILL) }
+        return 0
+    }
+    if action != "install" { fail stopped("`$action` is not something the skill can do; use `liquid-blood skill install`") }
+    let root = if o.project { "." } else { std.sys.Env.var("HOME") ?? "" }
+    if root.is_empty() { fail stopped("HOME is not set, so there is no place for the skill; use --project to install it in this folder") }
+    let files = install_skill(root, o.force)?
+    let agents: Vec<str> = [who.clone() for (_, who) in SKILL_HOMES]
+    let mcp: Vec<str> = ["claude mcp add liquid-blood -- liquid-blood mcp", "codex mcp add liquid-blood -- liquid-blood mcp"]
+    if o.json { say_json(SkillOut { ok: true, files, agents, mcp }); return 0 }
+    for i in 0..files.len() { say("${agents[i]}\n  ${files[i]}\n") }
+    say("Now ask your agent for something made of glass. It needs nothing else.\nIf you would rather connect it over MCP:\n")
+    for m in mcp { say("  $m\n") }
+    0
+}
+
+/// Writes the skill into every agent's folder under `root`, and says where.
+fn install_skill(root: str, force: bool) -> Vec<str> needs { std.sys.Fs } fails { Stopped } {
+    // Look at every place first, so that either all of them are written or none is.
+    for (dir, _) in SKILL_HOMES {
+        let file = "$root/$dir/liquid-blood/SKILL.md"
+        if !((try std.sys.Fs.exists(file)).ok() ?? false) || force { continue }
+        let old = (try std.sys.Fs.read_text(file)).ok() ?? ""
+        if !old.contains(SKILL_MARK) { fail stopped("`$file` holds another skill; move it away, or use --force to replace it") }
+    }
+    let files: Vec<str> = []
+    for (dir, _) in SKILL_HOMES {
+        let at = "$root/$dir/liquid-blood"
+        try { std.sys.Fs.make_dir_all(at)? } catch { std.sys.IoError { .. } => fail Stopped { why: "`$at` could not be made" } }
+        write("$at/SKILL.md", std.bytes.of_str(SKILL))?
+        files.push("$at/SKILL.md")
+    }
+    files
+}
+
+fn stopped(move why: str) -> Stopped { Stopped { why } }

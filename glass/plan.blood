@@ -1,0 +1,294 @@
+/// Scenes as text: what `liquid-blood draw` reads, and what an agent writes.
+namespace liquid
+
+/// One sheet of glass as it was written down.
+pub struct Sheet {
+    pub name: str
+    pub line: u64 = 0
+    pub pane: Pane = Pane {}
+    pub shapes: Vec<Shape> = []
+    /// Moved, grown and turned in degrees about its own middle. `flip` turns it about its upright line, like a coin.
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub scale: f64 = 1.0
+    pub turn: f64 = 0.0
+    pub flip: f64 = 0.0
+    pub moves: Vec<(str, Move)> = []
+    field: Field = Field {}
+}
+
+pub struct Plan {
+    pub wide: f64 = 24.0
+    pub high: f64 = 24.0
+    /// Light behind everything, or nothing.
+    pub back: Option<([f32; 3], [f32; 3])> = .None
+    /// The lowest first.
+    pub sheets: Vec<Sheet> = []
+}
+
+/// Every number a sheet can be given, by name. The guide and the errors list them from here.
+pub const NUMBERS: [(str, str); 25] = [
+    ("x", "moves it right"), ("y", "moves it down"), ("scale", "grows it about its middle"), ("turn", "turns it, in degrees")
+    ("flip", "turns it like a coin, in degrees"), ("body", "how strong its own colour is, 0 to 1"), ("hide", "how much it hides of what is under it, 0 to 1")
+    ("present", "whether it is there, 0 to 1"), ("grow", "makes it fatter, or thinner below 0"), ("fuse", "how far it flows to meet the next sheet; both become one")
+    ("bevel", "how wide its round edge is"), ("bend", "how far the edge bends what is behind it"), ("frost", "how much it blurs what is behind it")
+    ("rim", "how wide the light on its edge is"), ("rim-top", "that light at the top"), ("rim-low", "that light at the bottom"), ("rim-side", "that light all round")
+    ("sheen", "a wide faint light inside the edge"), ("line", "the thin dark line outside"), ("drop", "how far its shadow falls"), ("soft", "how soft the shadow is")
+    ("shade", "how dark the shadow is, 0 to 1"), ("stain", "how much of its colour the shadow keeps, 0 to 1"), ("glow", "light it gives off"), ("reach", "how far that light goes")
+]
+
+fn Sheet.set(mut s: Sheet, name: str, v: f64) -> bool {
+    let n = v.to_f32()
+    match name {
+        "x" => { s.x = v }
+        "y" => { s.y = v }
+        "scale" => { s.scale = v }
+        "turn" => { s.turn = v }
+        "flip" => { s.flip = v }
+        "body" => { s.pane.body = n }
+        "hide" => { s.pane.hide = n }
+        "present" => { s.pane.present = n }
+        "grow" => { s.pane.grow = n }
+        "fuse" => { s.pane.fuse = n }
+        "bevel" => { s.pane.bevel = n }
+        "bend" => { s.pane.bend = n }
+        "frost" => { s.pane.frost = n }
+        "rim" => { s.pane.rim = n }
+        "rim-top" => { s.pane.rim_top = n }
+        "rim-low" => { s.pane.rim_low = n }
+        "rim-side" => { s.pane.rim_side = n }
+        "sheen" => { s.pane.sheen = n }
+        "line" => { s.pane.line = n }
+        "drop" => { s.pane.drop = n }
+        "soft" => { s.pane.soft = n }
+        "shade" => { s.pane.shade = n }
+        "stain" => { s.pane.stain = n }
+        "glow" => { s.pane.glow = n }
+        "reach" => { s.pane.reach = n }
+        _ => return false
+    }
+    true
+}
+
+/// `#rgb` or `#rrggbb`, as light.
+pub fn color(text: str) -> [f32; 3] fails { Wrong } {
+    let n = text.len()
+    if !text.starts_with("#") || (n != 4 && n != 7) { fail Wrong { why: "`$text` is not a colour; write #rgb or #rrggbb" } }
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3u64 {
+        let hi = hex(text.byte(if n == 4 { 1 + i } else { 1 + i * 2 }))
+        let lo = hex(text.byte(if n == 4 { 1 + i } else { 2 + i * 2 }))
+        if hi > 15 || lo > 15 { fail Wrong { why: "`$text` is not a colour; write #rgb or #rrggbb" } }
+        out[i] = from_screen((hi * 16 + lo).to_f32() / 255.0)
+    }
+    out
+}
+
+fn hex(c: u8) -> u32 {
+    if digit(c) { return (c - '0').to_u32() }
+    let l = c | 32
+    if l >= 'a' && l <= 'f' { (l - 'a').to_u32() + 10 } else { 99 }
+}
+
+fn Pane.tint(mut p: Pane, top: [f32; 3], low: [f32; 3]) {
+    p.top_r = top[0]
+    p.top_g = top[1]
+    p.top_b = top[2]
+    p.low_r = low[0]
+    p.low_g = low[1]
+    p.low_b = low[2]
+}
+
+fn value(word: str) -> f64 fails { Wrong } {
+    let v = std.num.parse_f64(word) catch { _ => fail Wrong { why: "`$word` is not a number" } }
+    if v.abs() > 1000000.0 || v != v { fail Wrong { why: "`$word` is too large" } }
+    v
+}
+
+fn values(words: [str], least: u64, most: u64, form: str) -> Vec<f64> fails { Wrong } {
+    if words.len() < least || words.len() > most { fail Wrong { why: "write `$form`" } }
+    [value(w)? for w in words]
+}
+
+/// Reads a scene. The first thing wrong stops it, with its line.
+pub fn Plan.read(text: str) -> Plan fails { Wrong } {
+    let plan = Plan {}
+    let at: u64 = 0
+    for raw in text.split("\n") {
+        at += 1
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("//") { continue }
+        try { plan.take(line, at)? } catch { Wrong { why, .. } => fail Wrong { line: at, why } }
+    }
+    if plan.sheets.is_empty() { fail Wrong { line: at, why: "the scene has no glass; begin a sheet with `glass NAME #rrggbb`" } }
+    for s in plan.sheets { if s.shapes.is_empty() { fail Wrong { line: s.line, why: "`${s.name}` has no shape; add a path, circle, oval or rect under it" } } }
+    if plan.sheets[plan.sheets.len() - 1].pane.joined == 1 { fail Wrong { line: plan.sheets[plan.sheets.len() - 1].line, why: "the last sheet has nothing after it to fuse with" } }
+    plan
+}
+
+fn Plan.take(mut p: Plan, line: str, at: u64) fails { Wrong } {
+    let words: Vec<str> = [w.clone() for w in line.replace("\t", " ").split(" ") if !w.is_empty()]
+    match words[0] {
+        "canvas" => {
+            let v = values(words[1..], 2, 2, "canvas WIDTH HEIGHT")?
+            if v[0] < 1.0 || v[1] < 1.0 || v[0] > 4096.0 || v[1] > 4096.0 { fail Wrong { why: "a canvas is 1 to 4096 units each way" } }
+            p.wide = v[0]
+            p.high = v[1]
+        }
+        "back" => {
+            if words.len() < 2 || words.len() > 3 { fail Wrong { why: "write `back #TOP #BOTTOM`" } }
+            let top = color(words[1])?
+            p.back = .Some((top, if words.len() == 3 { color(words[2])? } else { top }))
+        }
+        "glass" => {
+            if words.len() < 3 { fail Wrong { why: "write `glass NAME #rrggbb`" } }
+            for s in p.sheets { if s.name == words[1] { fail Wrong { why: "there is already a sheet named `${words[1]}`" } } }
+            let s = Sheet { name: words[1].clone(), line: at }
+            let top = color(words[2])?
+            let from: u64 = 3
+            let low = [top[0] * 0.25, top[1] * 0.25, top[2] * 0.25]
+            if words.len() > 3 && words[3].starts_with("#") {
+                low = color(words[3])?
+                from = 4
+            }
+            s.pane.tint(top, low)
+            s.options(words[from..])?
+            p.sheets.push(s)
+        }
+        _ => {
+            if p.sheets.is_empty() { fail Wrong { why: "`${words[0]}` stands before the first sheet; begin one with `glass NAME #rrggbb`" } }
+            let last = p.sheets.len() - 1
+            p.sheets[last].take(words, line)?
+        }
+    }
+}
+
+fn Sheet.options(mut s: Sheet, words: [str]) fails { Wrong } {
+    let i: u64 = 0
+    while i < words.len() {
+        if i + 1 >= words.len() { fail Wrong { why: "`${words[i]}` needs a number after it" } }
+        let v = value(words[i + 1])?
+        if !s.set(words[i], v) { fail Wrong { why: "there is no setting `${words[i]}`; use ${std.text.join([n.clone() for (n, _) in NUMBERS], ", ")}" } }
+        if words[i] == "fuse" && v > 0.0 { s.pane.joined = 1 }
+        i += 2
+    }
+}
+
+fn Sheet.take(mut s: Sheet, words: [str], line: str) fails { Wrong } {
+    let join: Join = match words[0] { "cut" => .Cut, "invert" => .Invert, _ => .Add }
+    let from: u64 = if join == .Add { 0 } else { 1 }
+    if from >= words.len() { fail Wrong { why: "`${words[0]}` needs a shape after it" } }
+    let rest = words[from + 1..]
+    let t = Trace {}
+    match words[from] {
+        "path" => t.path(std.text.join(rest.to_vec(), " "))?
+        "circle" => {
+            let v = values(rest, 3, 3, "circle X Y RADIUS")?
+            t.round(v[0], v[1], v[2].abs(), v[2].abs())
+        }
+        "oval" => {
+            let v = values(rest, 4, 4, "oval X Y RADIUS-X RADIUS-Y")?
+            t.round(v[0], v[1], v[2].abs(), v[3].abs())
+        }
+        "rect" => {
+            let v = values(rest, 4, 5, "rect X Y WIDTH HEIGHT CORNER")?
+            if v[2] <= 0.0 || v[3] <= 0.0 { fail Wrong { why: "a rect needs a width and height above 0" } }
+            t.block(v[0], v[1], v[2], v[3], if v.len() == 5 { v[4] } else { 0.0 })
+        }
+        "move" if from == 0 => {
+            s.motion(rest)?
+            return
+        }
+        _ => fail Wrong { why: "`${words[from]}` is not something a sheet has; use path, circle, oval, rect, cut, invert or move" }
+    }
+    let shape = t.into_shape()
+    if shape.runs.is_empty() { fail Wrong { why: "this shape has no size" } }
+    shape.join = join
+    s.shapes.push(shape)
+}
+
+/// `move y from -20 to 0 at 0.2 for 0.6 fall`, or `… spring 180 14`.
+fn Sheet.motion(mut s: Sheet, words: [str]) fails { Wrong } {
+    let form = "move SETTING from A to B at SECONDS, then `for SECONDS even|smooth|fall` or `spring STIFFNESS DAMPING`"
+    if words.len() < 7 || words[1] != "from" || words[3] != "to" || words[5] != "at" { fail Wrong { why: "write `$form`" } }
+    let known = false
+    for (n, _) in NUMBERS { known = known || n == words[0] }
+    if !known { fail Wrong { why: "there is no setting `${words[0]}` to move" } }
+    let m = Move { from: value(words[2])?, to: value(words[4])?, start: value(words[6])? }
+    let i: u64 = 7
+    while i < words.len() {
+        match words[i] {
+            "for" if i + 1 < words.len() => {
+                m.lasts = value(words[i + 1])?
+                if m.lasts < 0.0 { fail Wrong { why: "time does not run backwards" } }
+                i += 2
+            }
+            "spring" if i + 2 < words.len() => {
+                m.ease = .Spring
+                m.stiff = value(words[i + 1])?
+                m.damp = value(words[i + 2])?
+                if m.stiff <= 0.0 || m.damp <= 0.0 { fail Wrong { why: "a spring needs a stiffness and damping above 0, or it never rests" } }
+                i += 3
+            }
+            "even" => { m.ease = .Even; i += 1 }
+            "smooth" => { m.ease = .Smooth; i += 1 }
+            "fall" => { m.ease = .Fall; i += 1 }
+            _ => fail Wrong { why: "write `$form`" }
+        }
+    }
+    s.moves.push((words[0].clone(), m))
+}
+
+/// Makes the distance fields, once. `size` is how many pixels the longer side of the picture will have.
+pub fn Plan.make(mut p: Plan, mut s: Scene, size: u64) {
+    s.fields.clear()
+    let cells = std.f64.clamp(size.to_f64() / std.f64.max(p.wide, p.high) * 0.5, 2.0, 14.0)
+    for i in 0..p.sheets.len() { p.sheets[i].field = s.fields.add(p.sheets[i].shapes, cells) }
+}
+
+/// Puts every sheet where it is at `time`. Costs next to nothing, so it can run for every frame.
+pub fn Plan.pose(p: Plan, mut s: Scene, time: f64, wide_px: u64) {
+    s.panes.clear()
+    for sheet in p.sheets {
+        let now = Sheet { name: "", pane: sheet.pane, x: sheet.x, y: sheet.y, scale: sheet.scale, turn: sheet.turn, flip: sheet.flip }
+        // Of several moves of one setting, the last that has begun holds. Before the first, that one's start does.
+        for i in 0..sheet.moves.len() {
+            let (name, m) = sheet.moves[i]
+            let first = true
+            for j in 0..i { if sheet.moves[j].0 == name { first = false } }
+            if first || time >= m.start { let _ = now.set(name, m.at(time)) }
+        }
+        s.panes.push(now.pane.lay(sheet.field, now.place(sheet.field)))
+    }
+    let v = View { unit: (p.wide / wide_px.to_f64()).to_f32(), panes: s.panes.len().to_u32(), height: p.high.to_f32() }
+    if p.back is .Some((top, low)) {
+        v.back = 1.0
+        v.back_top_r = top[0]
+        v.back_top_g = top[1]
+        v.back_top_b = top[2]
+        v.back_low_r = low[0]
+        v.back_low_g = low[1]
+        v.back_low_b = low[2]
+    }
+    s.view = v
+}
+
+fn Sheet.place(s: Sheet, f: Field) -> Place {
+    let mx = (f.left + f.right) * 0.5
+    let my = (f.top + f.bottom) * 0.5
+    let (sn, cs) = (s.turn * std.f64.PI / 180.0).sin_cos()
+    // Edge on, a sheet still has the thickness of a sheet.
+    let c = (s.flip * std.f64.PI / 180.0).cos()
+    let k = s.scale * (if c.abs() < 0.04 { std.f64.copysign(0.04, c) } else { c })
+    let m = Place { a: cs * k, b: sn * k, c: 0.0 - sn * s.scale, d: cs * s.scale }
+    m.e = mx + s.x - m.a * mx - m.c * my
+    m.f = my + s.y - m.b * mx - m.d * my
+    m
+}
+
+/// When everything has come to rest, in seconds. 0 for a scene that never moves.
+pub fn Plan.lasts(p: Plan) -> f64 {
+    let end: f64 = 0.0
+    for s in p.sheets { for (_, m) in s.moves { end = std.f64.max(end, m.done()) } }
+    end
+}

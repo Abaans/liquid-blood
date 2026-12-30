@@ -1,0 +1,233 @@
+/// The `liquid-blood` command. Every verb runs without questions, prints JSON with `--json`,
+/// and exits 0 when it did the work, 1 when the scene is wrong, 2 when it could not run.
+namespace liquid.cli
+
+pub const VERSION: str = "0.1.0"
+
+@derive(cli.Command)
+@cli.Command(name: "liquid-blood", about: "Native liquid glass for humans and agents", after_help: "Start with `liquid-blood guide`. Add --json to any verb for one JSON object on stdout.")
+pub enum Verb {
+    @cli.Command(help: "Print the scene language and workflow, written for agents")
+    Guide { opts: GuideOpts },
+    @cli.Command(help: "Write a small scene to start from")
+    New { opts: NewOpts },
+    @cli.Command(help: "Read a scene and say what is in it, or what is wrong")
+    Check { opts: CheckOpts },
+    @cli.Command(help: "Draw one moment of a scene as a PNG")
+    Draw { opts: DrawOpts },
+    @cli.Command(help: "Draw a scene as it moves: an animated PNG, or a folder of frames")
+    Film { opts: FilmOpts },
+    @cli.Command(help: "Teach the agents on this computer to use Liquid Blood")
+    Skill { opts: SkillOpts },
+    @cli.Command(help: "Serve the same verbs over the Model Context Protocol, on stdin and stdout")
+    Mcp { opts: McpOpts },
+}
+
+@derive(cli.Command)
+pub struct GuideOpts { json: bool = false }
+
+@derive(cli.Command)
+pub struct NewOpts {
+    @cli.Command(positional: true, value_name: "FILE", help: "Where to write it, such as drop.glass")
+    file: str,
+    json: bool = false,
+}
+
+@derive(cli.Command)
+pub struct CheckOpts {
+    @cli.Command(positional: true, value_name: "SCENE", help: "A .glass file, or - for stdin")
+    scene: str,
+    json: bool = false,
+}
+
+@derive(cli.Command)
+pub struct DrawOpts {
+    @cli.Command(positional: true, value_name: "SCENE", help: "A .glass file, or - for stdin")
+    scene: str,
+    @cli.Command(short: "o", value_name: "FILE", help: "Where to write the PNG")
+    out: str = "glass.png",
+    @cli.Command(value_name: "PIXELS", help: "Width of the picture")
+    size: u64 = 512,
+    @cli.Command(value_name: "SECONDS", help: "The moment to draw; without it, the scene at rest")
+    time: Option<str>,
+    @cli.Command(help: "Draw on the processor, even where there is a GPU")
+    cpu: bool = false,
+    json: bool = false,
+}
+
+@derive(cli.Command)
+pub struct FilmOpts {
+    @cli.Command(positional: true, value_name: "SCENE", help: "A .glass file, or - for stdin")
+    scene: str,
+    @cli.Command(short: "o", value_name: "PATH", help: "A .png for one animated file, or a folder for numbered frames")
+    out: str = "glass-film.png",
+    @cli.Command(value_name: "PIXELS", help: "Width of the picture")
+    size: u64 = 512,
+    @cli.Command(value_name: "FRAMES", help: "Frames a second")
+    fps: u64 = 60,
+    @cli.Command(value_name: "SECONDS", help: "How long; without it, until everything rests")
+    seconds: Option<str>,
+    @cli.Command(help: "Play once instead of round and round")
+    once: bool = false,
+    @cli.Command(help: "Draw on the processor, even where there is a GPU")
+    cpu: bool = false,
+    json: bool = false,
+}
+
+@derive(std.Json)
+pub struct FailOut { pub ok: bool, pub error: str, pub line: u64 }
+@derive(std.Json)
+pub struct TextOut { pub ok: bool, pub text: str }
+@derive(std.Json)
+pub struct FileOut { pub ok: bool, pub file: str }
+@derive(std.Json)
+pub struct SheetRow { pub name: str, pub line: u64, pub shapes: u64, pub moves: u64, pub fuses: bool }
+@derive(std.Json)
+pub struct CheckOut { pub ok: bool, pub width: f64, pub height: f64, pub seconds: f64, pub sheets: Vec<SheetRow> }
+@derive(std.Json)
+pub struct DrawOut { pub ok: bool, pub file: str, pub width: u64, pub height: u64, pub frames: u64, pub drawn_by: str }
+
+/// It could not run: a file, a folder, the GPU.
+pub struct Stopped { pub why: str }
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.tasks.PoolTasks, liquid.metal.Metal } { answer(std.os.args_bytes()) }
+}
+
+/// Runs one command line and gives its exit code. Every failure is said once, here.
+pub fn answer(args: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } {
+    let json = false
+    for a in args {
+        let w = std.text.from_utf8_lossy(a)
+        if w == "--" { break }
+        if w == "--json" { json = true }
+    }
+    let v = try { cli.parse_versioned_bytes<Verb>("liquid-blood", VERSION, args)? } catch {
+        u => {
+            if !json { return cli.report(u) }
+            let code = u.code
+            let text = cli.show(u)
+            if code == 0 { say_json(TextOut { ok: true, text }) } else { say_json(FailOut { ok: false, error: text.replace("error: ", "").trim().clone(), line: 0 }) }
+            return code
+        }
+    }
+    try { run(v)? } catch {
+        Stopped { why } => {
+            if json { say_json(FailOut { ok: false, error: why, line: 0 }) } else { std.sys.Stdio.eprintln("liquid-blood: $why") }
+            2
+        }
+        liquid.Wrong { line, why } => {
+            if json { say_json(FailOut { ok: false, error: why, line }) } else { std.sys.Stdio.eprintln("liquid-blood: line $line: $why") }
+            1
+        }
+    }
+}
+
+fn say(s: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str(s)) }
+fn say_json<T: std.Json>(v: T) needs { std.sys.Stdio } { say("${std.json.encode(v)}\n") }
+
+fn run(v: Verb) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } fails { Stopped, liquid.Wrong } {
+    match v {
+        .Guide { opts } => if opts.json { say_json(TextOut { ok: true, text: GUIDE }) } else { say(GUIDE) }
+        .New { opts } => {
+            if (try std.sys.Fs.exists(opts.file)).ok() ?? false { fail Stopped { why: "`${opts.file}` is already there; it was left as it is" } }
+            write(opts.file, std.bytes.of_str(FIRST))?
+            if opts.json { say_json(FileOut { ok: true, file: opts.file.clone() }) } else { say("Wrote ${opts.file}. Next: liquid-blood draw ${opts.file}\n") }
+        }
+        .Check { opts } => check(opts)?
+        .Draw { opts } => draw(opts)?
+        .Film { opts } => film(opts)?
+        .Skill { opts } => return skill(opts)?
+        .Mcp { .. } => return mcp()
+    }
+    0
+}
+
+fn read(path: str) -> liquid.Plan needs { std.sys.Fs, std.sys.Stdio } fails { Stopped, liquid.Wrong } {
+    let text = if path == "-" {
+        let all = std.sys.Stdio.read_all_bytes(16000000) catch { _ => fail Stopped { why: "stdin could not be read" } }
+        all.to_str() catch { _ => fail Stopped { why: "stdin is not text" } }
+    } else {
+        try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { .. } => fail Stopped { why: "`$path` could not be read" }
+            std.Malformed { .. } => fail Stopped { why: "`$path` is not text" }
+        }
+    }
+    liquid.Plan.read(text)?
+}
+
+fn write(path: str, body: Vec<u8>) needs { std.sys.Fs } fails { Stopped } {
+    std.sys.Fs.write(path, body) catch { std.sys.IoError { .. } => fail Stopped { why: "`$path` could not be written" } }
+}
+
+fn seconds(text: str) -> f64 fails { Stopped } {
+    let v = std.num.parse_f64(text) catch { _ => fail Stopped { why: "`$text` is not a number of seconds" } }
+    if v < 0.0 || v > 3600.0 || v != v { fail Stopped { why: "seconds run from 0 to 3600" } }
+    v
+}
+
+/// The picture's size in pixels: the width asked for, and the height that goes with it.
+fn extent(p: liquid.Plan, wide: u64) -> (u64, u64) fails { Stopped } {
+    if wide < 1 || wide > 8192 { fail Stopped { why: "a picture is 1 to 8192 pixels wide" } }
+    let high = std.num.max((wide.to_f64() * p.high / p.wide).round().to_u64(), 1)
+    if high > 8192 { fail Stopped { why: "that makes the picture $high pixels high, and 8192 is the most" } }
+    (wide, high)
+}
+
+fn check(o: CheckOpts) needs { std.sys.Fs, std.sys.Stdio } fails { Stopped, liquid.Wrong } {
+    let p = read(o.scene)?
+    let rows = [SheetRow { name: s.name.clone(), line: s.line, shapes: s.shapes.len(), moves: s.moves.len(), fuses: s.pane.joined == 1 } for s in p.sheets]
+    if o.json { say_json(CheckOut { ok: true, width: p.wide, height: p.high, seconds: p.lasts(), sheets: rows }); return }
+    say("${plain(p.wide)} by ${plain(p.high)} units, ${rows.len()} sheets, ${if p.lasts() > 0.0 { "moves for ${plain(p.lasts())} seconds" } else { "still" }}\n")
+    for r in rows { say("  ${r.name}: ${r.shapes} shapes, ${r.moves} moves${if r.fuses { ", fuses with the next" } else { "" }}\n") }
+}
+
+fn draw(o: DrawOpts) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } fails { Stopped, liquid.Wrong } {
+    let p = read(o.scene)?
+    let (wide, high) = extent(p, o.size)?
+    let at = if o.time is .Some(t) { seconds(t)? } else { p.lasts() }
+    let s = liquid.Scene {}
+    p.make(mut s, std.num.max(wide, high))
+    p.pose(mut s, at, wide)
+    let by = Drawer.open(o.cpu)
+    let q = by.draw(s, wide, high)?
+    write(o.out, q.png())?
+    if o.json { say_json(DrawOut { ok: true, file: o.out.clone(), width: wide, height: high, frames: 1, drawn_by: by.name.clone() }) } else { say("Wrote ${o.out}, $wide by $high, drawn by ${by.name}\n") }
+}
+
+fn film(o: FilmOpts) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } fails { Stopped, liquid.Wrong } {
+    let p = read(o.scene)?
+    let (wide, high) = extent(p, o.size)?
+    if o.fps < 1 || o.fps > 240 { fail Stopped { why: "frames a second run from 1 to 240" } }
+    let long = if o.seconds is .Some(t) { seconds(t)? } else { p.lasts() }
+    if long <= 0.0 { fail Stopped { why: "nothing in this scene moves; add a `move`, or use `liquid-blood draw`" } }
+    let n = (long * o.fps.to_f64()).ceil().to_u64() + 1
+    let one = o.out.ends_with(".png")
+    // One file holds every frame in memory before it is written. A folder does not.
+    if one && n * wide * high > 750000000 { fail Stopped { why: "$n frames of $wide by $high are too many for one file; name a folder with --out instead" } }
+    if !one { std.sys.Fs.make_dir_all(o.out) catch { std.sys.IoError { .. } => fail Stopped { why: "`${o.out}` could not be made" } } }
+    let s = liquid.Scene {}
+    p.make(mut s, std.num.max(wide, high))
+    let by = Drawer.open(o.cpu)
+    let kept: Vec<liquid.Picture> = []
+    for i in 0..n {
+        p.pose(mut s, i.to_f64() / o.fps.to_f64(), wide)
+        let q = by.draw(s, wide, high)?
+        if one { kept.push(q) } else { write("${o.out}/${numbered(i)}.png", q.png())? }
+    }
+    if one { write(o.out, liquid.apng(kept, o.fps.to_u32(), o.once))? }
+    if o.json { say_json(DrawOut { ok: true, file: o.out.clone(), width: wide, height: high, frames: n, drawn_by: by.name.clone() }) } else { say("Wrote ${o.out}, $n frames of $wide by $high, drawn by ${by.name}\n") }
+}
+
+fn numbered(i: u64) -> str {
+    let s = "$i"
+    while s.len() < 5 { s = "0$s" }
+    s
+}
+
+/// A number the way a person writes it: 24, 2.6.
+fn plain(v: f64) -> str {
+    let n = (v * 100.0).round().to_u64()
+    let part = if n % 10 == 0 { "${n / 10 % 10}" } else { "${n / 10 % 10}${n % 10}" }
+    if n % 100 == 0 { "${n / 100}" } else { "${n / 100}.$part" }
+}

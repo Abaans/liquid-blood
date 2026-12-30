@@ -1,0 +1,60 @@
+/// Motion worked out from the time alone, so any moment can be drawn without the ones before it.
+namespace liquid
+
+@derive(Copy, Eq)
+pub enum Ease { Even, Smooth, Fall, Spring }
+
+/// One value on its way from `from` to `to`.
+@derive(Copy)
+pub struct Move {
+    pub from: f64
+    pub to: f64
+    pub start: f64 = 0.0
+    /// Seconds it takes. A spring takes as long as it needs.
+    pub lasts: f64 = 0.5
+    pub ease: Ease = .Smooth
+    pub stiff: f64 = 180.0
+    pub damp: f64 = 14.0
+}
+
+/// How far a spring with a weight of 1 has come after `t` seconds: 0 at rest, 1 where it settles.
+pub fn spring(stiff: f64, damp: f64, t: f64) -> f64 {
+    if t <= 0.0 { return 0.0 }
+    let w = std.f64.max(stiff, 0.0001).sqrt()
+    let z = damp / (2.0 * w)
+    if z < 0.9999 {
+        let d = w * (1.0 - z * z).sqrt()
+        let (s, c) = (d * t).sin_cos()
+        return 1.0 - (0.0 - z * w * t).exp() * (c + z * w / d * s)
+    }
+    if z < 1.0001 { return 1.0 - (0.0 - w * t).exp() * (1.0 + w * t) }
+    let q = w * (z * z - 1.0).sqrt()
+    let slow = q - z * w
+    let fast = 0.0 - q - z * w
+    1.0 + (fast * (slow * t).exp() - slow * (fast * t).exp()) / (slow - fast)
+}
+
+pub fn Move.at(m: Move, time: f64) -> f64 {
+    let t = time - m.start
+    let k = match m.ease {
+        .Spring => spring(m.stiff, m.damp, t)
+        _ => {
+            let u = if m.lasts > 0.0 { std.f64.clamp(t / m.lasts, 0.0, 1.0) } else if t >= 0.0 { 1.0 } else { 0.0 }
+            match m.ease {
+                .Smooth => u * u * (3.0 - 2.0 * u)
+                .Fall => u * u
+                _ => u
+            }
+        }
+    }
+    m.from + (m.to - m.from) * k
+}
+
+/// When it is over. A spring is over once it stays within a thousandth of where it is going.
+pub fn Move.done(m: Move) -> f64 {
+    if m.ease != .Spring { return m.start + m.lasts }
+    let w = std.f64.max(m.stiff, 0.0001).sqrt()
+    let z = m.damp / (2.0 * w)
+    let slow = if z < 1.0 { z * w } else { z * w - w * (z * z - 1.0).sqrt() }
+    m.start + std.f64.min(7.5 / std.f64.max(slow, 0.01), 60.0)
+}

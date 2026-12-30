@@ -271,7 +271,9 @@ pub fn glass_pixel(view: View, panes: [Pane], fields: [f32], under: [f32], px: f
     let behind = back_light(view, under, ray.x, ray.y, ray.wide)
     let sum = ray.seen + ray.through * behind
     let through = (lane(ray.through, 0) + lane(ray.through, 1) + lane(ray.through, 2)) / 3.0
-    let solid = 1.0 - through * (1.0 - lane(behind, 3))
+    // Glass adds light, so it can be brighter than it is solid. A see-through picture cannot, and gets as solid as it is bright.
+    let bright = most(lane(sum, 0), most(lane(sum, 1), lane(sum, 2)))
+    let solid = most(1.0 - through * (1.0 - lane(behind, 3)), bright)
     light(lane(sum, 0), lane(sum, 1), lane(sum, 2), within(solid, 0.0, 1.0))
 }
 

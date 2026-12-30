@@ -1,0 +1,28 @@
+/// Who draws: the GPU where there is one, and otherwise every core of the processor. The picture is the same.
+namespace liquid.cli
+
+struct Drawer { gpu: Option<liquid.metal.Gpu> = .None, name: str = "the processor" }
+
+fn Drawer.open(cpu: bool) -> Drawer needs { liquid.metal.Metal } {
+    if std.os.target() is .MacOs {
+        if cpu { return Drawer {} }
+        try {
+            let g = liquid.metal.Gpu.open()?
+            let name = g.name()
+            Drawer { gpu: .Some(g), name }
+        } catch { liquid.metal.Broken { .. } => Drawer {} }
+    } else {
+        Drawer {}
+    }
+}
+
+fn Drawer.draw(mut d: Drawer, s: liquid.Scene, wide: u64, high: u64) -> liquid.Picture needs { std.tasks.Tasks, liquid.metal.Metal } fails { Stopped } {
+    if std.os.target() is .MacOs {
+        let .Some(g) = std.mem.take(mut d.gpu) else { return s.draw(wide, high) }
+        let q = g.draw(s, [liquid.metal.Tile { wide: wide.to_u32(), high: high.to_u32(), view: s.view }], wide, high) catch { liquid.metal.Broken { why } => fail Stopped { why } }
+        d.gpu = .Some(g)
+        q
+    } else {
+        s.draw(wide, high)
+    }
+}

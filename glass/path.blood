@@ -1,0 +1,148 @@
+/// Reads SVG path data.
+namespace liquid
+
+/// What is wrong, and on which line of a scene. Path data on its own is line 0.
+pub struct Wrong { pub line: u64 = 0, pub why: str }
+
+struct Reader { text: str, at: u64 = 0 }
+
+fn Reader.skip(mut r: Reader) {
+    while r.at < r.text.len() && r.text.byte(r.at) is ' ' | ',' | '\t' | '\n' | '\r' { r.at += 1 }
+}
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn Reader.number(mut r: Reader) -> f64 fails { Wrong } {
+    r.skip()
+    let from = r.at
+    let n = r.text.len()
+    let dot = false
+    if r.at < n && r.text.byte(r.at) is '-' | '+' { r.at += 1 }
+    while r.at < n {
+        let c = r.text.byte(r.at)
+        if c == '.' && !dot {
+            dot = true
+        } else if c is 'e' | 'E' && r.at > from {
+            // An exponent ends the number: digits, and a sign before them.
+            r.at += 1
+            if r.at < n && r.text.byte(r.at) is '-' | '+' { r.at += 1 }
+            while r.at < n && digit(r.text.byte(r.at)) { r.at += 1 }
+            break
+        } else if !digit(c) {
+            break
+        }
+        r.at += 1
+    }
+    let word = r.text[from..r.at].clone()
+    if word.starts_with("+") { word = word[1..word.len()].clone() }
+    let v = std.num.parse_f64(word) catch { _ => fail Wrong { why: "expected a number at character ${from + 1} of the path" } }
+    if v.abs() > 1000000.0 || v != v { fail Wrong { why: "`$word` is too far away" } }
+    v
+}
+
+/// An arc's flags may stand together with no space: `a1 1 0 011 0`.
+fn Reader.flag(mut r: Reader) -> bool fails { Wrong } {
+    r.skip()
+    if r.at < r.text.len() && r.text.byte(r.at) is '0' | '1' {
+        r.at += 1
+        return r.text.byte(r.at - 1) == '1'
+    }
+    fail Wrong { why: "an arc needs a 0 or 1 at character ${r.at + 1} of the path" }
+}
+
+fn Reader.dot(mut r: Reader, from: Dot) -> Dot fails { Wrong } {
+    let x = r.number()?
+    let y = r.number()?
+    Dot { x: from.x + x, y: from.y + y }
+}
+
+/// Follows path data such as `M4 4h16v16z`.
+pub fn Trace.path(mut t: Trace, text: str) fails { Wrong } {
+    let r = Reader { text: text.clone() }
+    let verb: u8 = 0
+    // The last control point, for the smooth curves, and what kind of curve left it.
+    let ctrl = Dot {}
+    let left: u8 = 0
+    loop () {
+        r.skip()
+        if r.at >= r.text.len() { break }
+        let c = r.text.byte(r.at)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+            verb = c
+            r.at += 1
+        } else if verb is 0 | 'z' | 'Z' {
+            fail Wrong { why: "expected a command such as M or L at character ${r.at + 1} of the path" }
+        } else if verb == 'M' {
+            verb = 'L'
+        } else if verb == 'm' {
+            verb = 'l'
+        }
+        let near = verb >= 'a'
+        let from = if near { t.at } else { Dot {} }
+        let kind = if near { verb - 32 } else { verb }
+        if left == 0 && kind != 'M' { fail Wrong { why: "a path begins with M" } }
+        match kind {
+            'M' => t.move_to(r.dot(from)?)
+            'L' => t.line_to(r.dot(from)?)
+            'H' => {
+                let x = r.number()?
+                t.line_to(Dot { x: from.x + x, y: t.at.y })
+            }
+            'V' => {
+                let y = r.number()?
+                t.line_to(Dot { x: t.at.x, y: from.y + y })
+            }
+            'C' | 'S' => {
+                let b = if kind == 'C' { r.dot(from)? } else if left == 'C' { across(ctrl, t.at) } else { t.at }
+                ctrl = r.dot(from)?
+                let d = r.dot(from)?
+                t.cubic_to(b, ctrl, d)
+            }
+            'Q' | 'T' => {
+                ctrl = if kind == 'Q' { r.dot(from)? } else if left == 'Q' { across(ctrl, t.at) } else { t.at }
+                let d = r.dot(from)?
+                t.quad_to(ctrl, d)
+            }
+            'A' => {
+                let rx = r.number()?
+                let ry = r.number()?
+                let tilt = r.number()?
+                let large = r.flag()?
+                let sweep = r.flag()?
+                let to = r.dot(from)?
+                t.arc_to(rx, ry, tilt, large, sweep, to)
+            }
+            'Z' => t.close()
+            _ => fail Wrong { why: "`${r.text[r.at - 1..r.at]}` is not a path command" }
+        }
+        left = match kind { 'S' => 'C', 'T' => 'Q', _ => kind }
+        continue()
+    }
+}
+
+fn across(c: Dot, over: Dot) -> Dot { Dot { x: 2.0 * over.x - c.x, y: 2.0 * over.y - c.y } }
+
+/// A circle, or an ellipse when `ry` is not `rx`.
+pub fn Trace.round(mut t: Trace, x: f64, y: f64, rx: f64, ry: f64) {
+    t.move_to(Dot { x: x + rx, y })
+    t.arc_to(rx, ry, 0.0, false, true, Dot { x: x - rx, y })
+    t.arc_to(rx, ry, 0.0, false, true, Dot { x: x + rx, y })
+}
+
+/// A rectangle whose corners take their curve gradually, the way a worn stone does, rather than starting an arc at once.
+pub fn Trace.block(mut t: Trace, x: f64, y: f64, w: f64, h: f64, r_in: f64) {
+    let r = std.f64.clamp(r_in, 0.0, std.f64.min(w, h) * 0.5)
+    // The curve begins this much earlier than an arc would, where there is room.
+    let e = std.f64.min(r * 1.5, std.f64.min(w, h) * 0.5)
+    let k = e * 0.33
+    let (x1, y1) = (x + w, y + h)
+    t.move_to(Dot { x: x + e, y })
+    t.line_to(Dot { x: x1 - e, y })
+    t.cubic_to(Dot { x: x1 - k, y }, Dot { x: x1, y: y + k }, Dot { x: x1, y: y + e })
+    t.line_to(Dot { x: x1, y: y1 - e })
+    t.cubic_to(Dot { x: x1, y: y1 - k }, Dot { x: x1 - k, y: y1 }, Dot { x: x1 - e, y: y1 })
+    t.line_to(Dot { x: x + e, y: y1 })
+    t.cubic_to(Dot { x: x + k, y: y1 }, Dot { x, y: y1 - k }, Dot { x, y: y1 - e })
+    t.line_to(Dot { x, y: y + e })
+    t.cubic_to(Dot { x, y: y + k }, Dot { x: x + k, y }, Dot { x: x + e, y })
+}
