@@ -1,0 +1,13 @@
+/// The few words the shader uses that Blood does not have as operators or methods.
+/// `lower` knows each of them by name and gives Metal's own version.
+namespace liquid
+
+
+@inline(always) pub fn light(r: f32, g: f32, b: f32, a: f32) -> simd<f32, 4> { std.simd.f32x4.from_array([r, g, b, a]) }
+@inline(always) pub fn even(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+@inline(always) pub fn lane(v: simd<f32, 4>, i: u64) -> f32 { std.simd.f32x4.lane(v, i) }
+@inline(always) pub fn blend(a: simd<f32, 4>, b: simd<f32, 4>, t: f32) -> simd<f32, 4> { a + (b - a) * even(t) }
+@inline(always) pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+@inline(always) pub fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always) pub fn most(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline(always) pub fn within(x: f32, lo: f32, hi: f32) -> f32 { least(most(x, lo), hi) }

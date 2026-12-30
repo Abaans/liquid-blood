@@ -1,0 +1,8 @@
+/// Liquid Blood's core: outlines, distance fields, the glass shader and a renderer for any processor.
+/// It never touches the host.
+Package {
+    name: "liquid"
+    version: "0.1.0"
+    caps: []
+    deps: []
+}

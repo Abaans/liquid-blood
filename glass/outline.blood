@@ -1,0 +1,111 @@
+/// Outlines: any path, flattened into short straight runs, ready to become a distance field.
+namespace liquid
+
+@derive(Copy, Eq)
+pub struct Dot { pub x: f64 = 0.0, pub y: f64 = 0.0 }
+
+/// How a shape joins the ones before it: added, cut out of them, or turned inside out where they meet.
+@derive(Copy, Eq)
+pub enum Join { Add, Cut, Invert }
+
+/// One shape, filled wherever its lines wind around a point.
+pub struct Shape {
+    pub join: Join = .Add
+    /// Pairs of ends: from, to, from, to.
+    pub runs: Vec<Dot> = []
+}
+
+/// Draws a shape command by command. Curves are cut so that they stay within `fine` of the true line.
+pub struct Trace {
+    pub shape: Shape = Shape {}
+    pub fine: f64 = 0.004
+    start: Dot = Dot {}
+    pub at: Dot = Dot {}
+}
+
+pub fn Trace.move_to(mut t: Trace, to: Dot) {
+    t.close()
+    t.start = to
+    t.at = to
+}
+
+pub fn Trace.line_to(mut t: Trace, to: Dot) {
+    if t.at != to {
+        t.shape.runs.push(t.at)
+        t.shape.runs.push(to)
+    }
+    t.at = to
+}
+
+pub fn Trace.cubic_to(mut t: Trace, b: Dot, c: Dot, d: Dot) {
+    let a = t.at
+    let ux = a.x - 2.0 * b.x + c.x
+    let uy = a.y - 2.0 * b.y + c.y
+    let vx = b.x - 2.0 * c.x + d.x
+    let vy = b.y - 2.0 * c.y + d.y
+    let far = std.f64.max(ux * ux + uy * uy, vx * vx + vy * vy).sqrt()
+    let n = std.f64.clamp((0.75 * far / t.fine).sqrt().ceil(), 1.0, 256.0).to_u64()
+    for i in 1..n {
+        let k = i.to_f64() / n.to_f64()
+        let m = 1.0 - k
+        let (k0, k1, k2, k3) = (m * m * m, 3.0 * m * m * k, 3.0 * m * k * k, k * k * k)
+        t.line_to(Dot { x: k0 * a.x + k1 * b.x + k2 * c.x + k3 * d.x, y: k0 * a.y + k1 * b.y + k2 * c.y + k3 * d.y })
+    }
+    t.line_to(d)
+}
+
+pub fn Trace.quad_to(mut t: Trace, q: Dot, d: Dot) {
+    let k: f64 = 0.6666666666666666
+    let b = Dot { x: t.at.x + (q.x - t.at.x) * k, y: t.at.y + (q.y - t.at.y) * k }
+    let c = Dot { x: d.x + (q.x - d.x) * k, y: d.y + (q.y - d.y) * k }
+    t.cubic_to(b, c, d)
+}
+
+/// Goes back to where the contour began. Every contour is filled, so every contour is closed.
+pub fn Trace.close(mut t: Trace) { t.line_to(t.start) }
+
+pub fn Trace.into_shape(move t: Trace) -> Shape {
+    t.close()
+    t.shape
+}
+
+/// SVG's arc.
+pub fn Trace.arc_to(mut t: Trace, rx_in: f64, ry_in: f64, tilt_deg: f64, large: bool, clockwise: bool, to: Dot) {
+    let from = t.at
+    if from == to { return }
+    let rx = rx_in.abs()
+    let ry = ry_in.abs()
+    if rx < 0.000001 || ry < 0.000001 {
+        t.line_to(to)
+        return
+    }
+    let (st, ct) = (tilt_deg * std.f64.PI / 180.0).sin_cos()
+    let hx = (from.x - to.x) * 0.5
+    let hy = (from.y - to.y) * 0.5
+    let x = ct * hx + st * hy
+    let y = ct * hy - st * hx
+    let grow = (x * x) / (rx * rx) + (y * y) / (ry * ry)
+    if grow > 1.0 {
+        rx *= grow.sqrt()
+        ry *= grow.sqrt()
+    }
+    let den = rx * rx * y * y + ry * ry * x * x
+    let q = std.f64.max((rx * rx * ry * ry - den) / den, 0.0).sqrt()
+    if large == clockwise { q = 0.0 - q }
+    let cx = q * rx * y / ry
+    let cy = 0.0 - q * ry * x / rx
+    let mx = ct * cx - st * cy + (from.x + to.x) * 0.5
+    let my = st * cx + ct * cy + (from.y + to.y) * 0.5
+    let a0 = ((y - cy) / ry).atan2((x - cx) / rx)
+    let sweep = ((0.0 - y - cy) / ry).atan2((0.0 - x - cx) / rx) - a0
+    if clockwise && sweep < 0.0 { sweep += std.f64.TAU }
+    if !clockwise && sweep > 0.0 { sweep -= std.f64.TAU }
+    // A chord of this many equal parts stays within `fine` of the arc.
+    let step = 2.0 * std.f64.acos(std.f64.max(1.0 - t.fine / std.f64.max(rx, ry), 0.0))
+    let n = std.f64.clamp((sweep.abs() / step).ceil(), 1.0, 512.0).to_u64()
+    for i in 1..n {
+        let (s, c) = (a0 + sweep * i.to_f64() / n.to_f64()).sin_cos()
+        t.line_to(Dot { x: mx + rx * c * ct - ry * s * st, y: my + rx * c * st + ry * s * ct })
+    }
+    t.line_to(to)
+}

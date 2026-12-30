@@ -1,0 +1,46 @@
+/// Draws a scene on the processor, every row on whichever core is free.
+namespace liquid
+
+/// Everything one draw needs. The GPU reads the same four parts.
+pub struct Scene {
+    pub view: View = View {}
+    pub panes: Vec<Pane> = []
+    pub fields: Fields = Fields {}
+    pub under: Vec<f32> = []
+}
+
+/// Straight 8-bit RGBA, top to bottom.
+pub struct Picture {
+    pub wide: u64
+    pub high: u64
+    pub px: Vec<u8>
+}
+
+/// Light to the 0 to 255 a screen is given, with a trace of noise so slow gradients show no steps.
+pub fn to_screen(v: f32, x: u64, y: u64) -> u8 {
+    let c = std.f32.clamp(v, 0.0, 1.0)
+    let e = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.pow(0.4166667) - 0.055 }
+    let n = (52.982918 * (0.06711056 * x.to_f32() + 0.00583715 * y.to_f32()).fract()).fract()
+    std.f32.clamp((e * 255.0 + n).floor(), 0.0, 255.0).to_u8()
+}
+
+/// The light a screen value stands for.
+pub fn from_screen(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).pow(2.4) } }
+
+pub fn Scene.row(s: Scene, y: u64, mut out: [u8]) {
+    for x in 0..out.len() / 4 {
+        let v = glass_pixel(s.view, s.panes, s.fields.store, s.under, x.to_f32() + 0.5, y.to_f32() + 0.5)
+        let a = lane(v, 3)
+        let k = if a > 0.0 { 1.0 / a } else { 0.0 }
+        out[x * 4] = to_screen(lane(v, 0) * k, x, y)
+        out[x * 4 + 1] = to_screen(lane(v, 1) * k, x, y)
+        out[x * 4 + 2] = to_screen(lane(v, 2) * k, x, y)
+        out[x * 4 + 3] = std.f32.clamp(a * 255.0 + 0.5, 0.0, 255.0).to_u8()
+    }
+}
+
+pub fn Scene.draw(s: Scene, wide: u64, high: u64) -> Picture needs { std.tasks.Tasks } {
+    let px = Vec.filled<u8>(wide * high * 4, 0)
+    if wide > 0 { std.tasks.par_for_chunks_mut(mut px, wide * 4) { y, mut row => s.row(y, mut row) } }
+    Picture { wide, high, px }
+}

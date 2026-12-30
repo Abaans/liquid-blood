@@ -1,0 +1,295 @@
+/// Distance fields: how far every cell is from the edge of a shape, below 0 inside.
+///
+/// A field is made once and read at any size, place and turn.
+namespace liquid
+
+/// Where one field lies in the shared store, and what part of the canvas it covers.
+@derive(Copy)
+pub struct Field {
+    pub start: u32 = 0
+    pub wide: u32 = 0
+    pub high: u32 = 0
+    /// The canvas at the outer corner of the first cell, and cells for one unit.
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub cells: f64 = 1.0
+    /// The shape itself, without the room around it.
+    pub left: f64 = 0.0
+    pub top: f64 = 0.0
+    pub right: f64 = 0.0
+    pub bottom: f64 = 0.0
+}
+
+/// All fields of a scene, one after the other, and room to work in.
+pub struct Fields {
+    pub store: Vec<f32> = []
+    turns: Vec<i32> = []
+    inked: Vec<bool> = []
+    border: Vec<Dot> = []
+    rows: Rows = Rows {}
+}
+
+/// Every run listed under each row of cells it crosses, so that a point is only asked about the runs beside it.
+struct Rows {
+    from: Vec<u64> = []
+    runs: Vec<Crossing> = []
+}
+
+@derive(Copy)
+struct Crossing {
+    a: Dot
+    b: Dot
+    shape: u64
+}
+
+pub fn Fields.clear(mut f: Fields) { f.store.clear() }
+
+/// Adds the field of some shapes joined in order, with `cells` cells for one unit.
+pub fn Fields.add(mut f: Fields, shapes: [Shape], cells: f64) -> Field {
+    let room = REACH.to_f64()
+    let (x0, y0, x1, y1) = (1000000.0f64, 1000000.0f64, -1000000.0f64, -1000000.0f64)
+    for s in shapes {
+        if s.join == .Cut { continue }
+        for d in s.runs {
+            x0 = std.f64.min(x0, d.x)
+            y0 = std.f64.min(y0, d.y)
+            x1 = std.f64.max(x1, d.x)
+            y1 = std.f64.max(y1, d.y)
+        }
+    }
+    if x1 < x0 {
+        x0 = 0.0
+        y0 = 0.0
+        x1 = 0.0
+        y1 = 0.0
+    }
+    let wide = ((x1 - x0 + room * 2.0) * cells).ceil().to_u64() + 3
+    let high = ((y1 - y0 + room * 2.0) * cells).ceil().to_u64() + 3
+    let out = Field {
+        start: f.store.len().to_u32()
+        wide: wide.to_u32()
+        high: high.to_u32()
+        x: x0 - room
+        y: y0 - room
+        cells
+        left: x0
+        top: y0
+        right: x1
+        bottom: y1
+    }
+    let n = wide * high
+    let base = f.store.len()
+    let far = REACH * cells.to_f32()
+    stretch(mut f.store, base + n, far * far)
+    ink(mut f.inked, mut f.turns, shapes, out)
+    // Only what parts ink from no ink is an edge. Lines inside a union, or cut away, are not.
+    f.border.clear()
+    f.rows.fill(shapes, out)
+    for s in shapes { outer_runs(mut f.border, s.runs, shapes, f.rows, out) }
+    nearest(mut f.store, base, f.border, out)
+    let into = f.store.items.slice_mut(base, base + n)
+    let unit = 1.0 / cells.to_f32()
+    for i in 0..n {
+        let d = into[i].sqrt() * unit
+        into[i] = if f.inked[i] { 0.0 - d } else { d }
+    }
+    out
+}
+
+/// Which cells are inked once every shape has been joined in order.
+fn ink(mut inked: Vec<bool>, mut turns: Vec<i32>, shapes: [Shape], f: Field) {
+    let wide = f.wide.to_u64()
+    let high = f.high.to_u64()
+    inked.clear()
+    stretch(mut inked, wide * high, false)
+    for s in shapes {
+        turns.clear()
+        stretch(mut turns, (wide + 1) * high, 0)
+        let i: u64 = 0
+        while i + 1 < s.runs.len() {
+            wind(mut turns, f, s.runs[i], s.runs[i + 1])
+            i += 2
+        }
+        for y in 0..high {
+            let turn: i32 = 0
+            for x in 0..wide {
+                turn += turns[y * (wide + 1) + x]
+                let at = y * wide + x
+                inked[at] = s.join.apply(inked[at], turn != 0)
+            }
+        }
+    }
+}
+
+@inline fn Join.apply(j: Join, was: bool, here: bool) -> bool {
+    match j {
+        .Add => was || here
+        .Cut => was && !here
+        .Invert => was != here
+    }
+}
+
+fn Rows.fill(mut r: Rows, shapes: [Shape], f: Field) {
+    let high = f.high.to_u64()
+    r.from.clear()
+    stretch(mut r.from, high + 2, 0)
+    for s in shapes {
+        let i: u64 = 0
+        while i + 1 < s.runs.len() {
+            let (y0, y1) = rows_of(f, s.runs[i], s.runs[i + 1])
+            for y in y0..=y1 { r.from[y + 2] += 1 }
+            i += 2
+        }
+    }
+    for y in 2..high + 2 { r.from[y] += r.from[y - 1] }
+    r.runs.clear()
+    stretch(mut r.runs, r.from[high + 1], Crossing { a: Dot { x: 0.0, y: 0.0 }, b: Dot { x: 0.0, y: 0.0 }, shape: 0 })
+    // `from[y + 1]` walks from the start of row y to its end, which is where row y + 1 starts.
+    for k in 0..shapes.len() {
+        let i: u64 = 0
+        let runs = shapes[k].runs.view_of()
+        while i + 1 < runs.len() {
+            let (y0, y1) = rows_of(f, runs[i], runs[i + 1])
+            for y in y0..=y1 {
+                r.runs[r.from[y + 1]] = Crossing { a: runs[i], b: runs[i + 1], shape: k }
+                r.from[y + 1] += 1
+            }
+            i += 2
+        }
+    }
+}
+
+fn rows_of(f: Field, a: Dot, b: Dot) -> (u64, u64) { (row_of(f, std.f64.min(a.y, b.y)), row_of(f, std.f64.max(a.y, b.y))) }
+
+fn row_of(f: Field, y: f64) -> u64 { std.f64.clamp((y - f.y) * f.cells, 0.0, f.high.to_f64() - 1.0).to_u64() }
+
+/// The same question for one point, answered exactly.
+fn Rows.inked_at(r: Rows, shapes: [Shape], f: Field, x: f64, y: f64) -> bool {
+    let row = row_of(f, y)
+    let in_ink = false
+    let turn: i32 = 0
+    let shape: u64 = 0
+    for c in r.runs.view_of()[r.from[row]..r.from[row + 1]] {
+        if c.shape != shape {
+            in_ink = shapes[shape].join.apply(in_ink, turn != 0)
+            turn = 0
+            shape = c.shape
+        }
+        if (c.a.y <= y) == (c.b.y <= y) { continue }
+        if c.a.x + (y - c.a.y) * (c.b.x - c.a.x) / (c.b.y - c.a.y) < x { turn += if c.a.y < c.b.y { 1 } else { -1 } }
+    }
+    shapes[shape].join.apply(in_ink, turn != 0)
+}
+
+/// Whether the line from `a` to `b` has ink on one side only, `t` of the way along.
+fn Rows.parts(r: Rows, shapes: [Shape], f: Field, a: Dot, b: Dot, t: f64) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let tiny = 0.0005 / (dx * dx + dy * dy).sqrt()
+    let x = a.x + dx * t
+    let y = a.y + dy * t
+    r.inked_at(shapes, f, x - dy * tiny, y + dx * tiny) != r.inked_at(shapes, f, x + dy * tiny, y - dx * tiny)
+}
+
+/// Adds the parts of `runs` with ink on one side only. Where that changes along the way, the run is cut there.
+fn outer_runs(mut border: Vec<Dot>, runs: [Dot], shapes: [Shape], rows: Rows, f: Field) {
+    let i: u64 = 0
+    while i + 1 < runs.len() {
+        let a = runs[i]
+        let b = runs[i + 1]
+        i += 2
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let len = (dx * dx + dy * dy).sqrt()
+        if len == 0.0 { continue }
+        let n = (len * f.cells).ceil().to_u64()
+        let was = rows.parts(shapes, f, a, b, 0.5 / n.to_f64())
+        let from: f64 = 0.0
+        for k in 1..n {
+            let now = rows.parts(shapes, f, a, b, (k.to_f64() + 0.5) / n.to_f64())
+            if now == was { continue }
+            let lo = (k.to_f64() - 0.5) / n.to_f64()
+            let hi = (k.to_f64() + 0.5) / n.to_f64()
+            for _ in 0..12 {
+                let mid = (lo + hi) * 0.5
+                if rows.parts(shapes, f, a, b, mid) == was { lo = mid } else { hi = mid }
+            }
+            if was {
+                border.push(Dot { x: a.x + dx * from, y: a.y + dy * from })
+                border.push(Dot { x: a.x + dx * lo, y: a.y + dy * lo })
+            }
+            from = lo
+            was = now
+        }
+        if was {
+            border.push(Dot { x: a.x + dx * from, y: a.y + dy * from })
+            border.push(b)
+        }
+    }
+}
+
+/// Makes a list `n` long, filling the new room with `x`.
+fn stretch<T: std.Copy>(mut v: Vec<T>, n: u64, x: T) {
+    if n > v.len() { v.reserve(n - v.len()) }
+    while v.len() < n { v.push(x) }
+}
+
+/// The square of the distance in cells to the nearest run, where that is less than what is there.
+fn nearest(mut near: Vec<f32>, base: u64, runs: [Dot], f: Field) {
+    let wide = f.wide.to_u64()
+    let high = f.high.to_u64()
+    let far = REACH * f.cells.to_f32()
+    let i: u64 = 0
+    while i + 1 < runs.len() {
+        let (ax, ay) = f.in_cells(runs[i])
+        let (bx, by) = f.in_cells(runs[i + 1])
+        i += 2
+        let dx = bx - ax
+        let dy = by - ay
+        let len2 = dx * dx + dy * dy
+        let inv = if len2 > 0.0 { 1.0 / len2 } else { 0.0 }
+        let y0 = first_cell(std.f32.min(ay, by) - far, high)
+        let y1 = past_cell(std.f32.max(ay, by) + far, high)
+        let x0 = first_cell(std.f32.min(ax, bx) - far, wide)
+        let x1 = past_cell(std.f32.max(ax, bx) + far, wide)
+        for y in y0..y1 {
+            let py = y.to_f32() - ay
+            let row = near.items.slice_mut(base + y * wide + x0, base + y * wide + x1)
+            let px = x0.to_f32() - ax
+            for c in mut row {
+                let t = std.f32.clamp((px * dx + py * dy) * inv, 0.0, 1.0)
+                let ex = px - dx * t
+                let ey = py - dy * t
+                let d = ex * ex + ey * ey
+                if d < c { c = d }
+                px += 1.0
+            }
+        }
+    }
+}
+
+/// A point in cells, measured from the middle of the first one.
+fn Field.in_cells(f: Field, d: Dot) -> (f32, f32) {
+    (((d.x - f.x) * f.cells - 0.5).to_f32(), ((d.y - f.y) * f.cells - 0.5).to_f32())
+}
+
+fn first_cell(v: f32, n: u64) -> u64 { std.f32.clamp(v.ceil(), 0.0, n.to_f32()).to_u64() }
+fn past_cell(v: f32, n: u64) -> u64 { std.f32.clamp(v.floor() + 1.0, 0.0, n.to_f32()).to_u64() }
+
+/// Notes, for each row the run crosses, the first cell to the right of the crossing.
+fn wind(mut turns: Vec<i32>, f: Field, a: Dot, b: Dot) {
+    let wide = f.wide.to_u64()
+    let high = f.high.to_u64()
+    let (ax, ay) = f.in_cells(a)
+    let (bx, by) = f.in_cells(b)
+    if ay == by { return }
+    let way: i32 = if ay < by { 1 } else { -1 }
+    let (lx, ly, hx, hy) = if ay < by { (ax, ay, bx, by) } else { (bx, by, ax, ay) }
+    let y0 = first_cell(ly, high)
+    let y1 = std.f32.clamp(hy.ceil(), 0.0, high.to_f32()).to_u64()
+    let slope = (hx - lx) / (hy - ly)
+    for y in y0..y1 {
+        let x = first_cell(lx + (y.to_f32() - ly) * slope, wide)
+        turns[y * (wide + 1) + x] += way
+    }
+}

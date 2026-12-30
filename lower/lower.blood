@@ -1,0 +1,434 @@
+/// Blood to Metal, for the part of Blood a shader needs.
+///
+/// Reads constants, flat structs and functions made of `let`, assignment, `if`, `while`, calls, methods, indexing and
+/// arithmetic. Anything else is refused with its line, so a shader cannot quietly mean two things.
+namespace liquid.lower
+
+pub struct Refused { pub line: u64, pub why: str }
+
+@derive(Copy, Eq)
+enum Kind { Name, Number, Sign, End }
+
+@derive(Copy)
+struct Word { kind: Kind, from: u64, to: u64, line: u64, after_line: bool }
+
+struct Form { name: str, fields: Vec<str> }
+
+struct Reader {
+    text: str
+    words: Vec<Word>
+    at: u64 = 0
+    forms: Vec<Form> = []
+    out: str = ""
+    depth: u64 = 0
+}
+
+fn is_name(c: u8) -> bool { c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') }
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn is_pair(a: u8, b: u8) -> bool {
+    if b == '=' { return a == '=' || a == '!' || a == '<' || a == '>' || a == '+' || a == '-' || a == '*' || a == '/' }
+    (a == '-' && b == '>') || (a == '&' && b == '&') || (a == '|' && b == '|')
+}
+
+fn cut(text: str) -> Vec<Word> fails { Refused } {
+    let out: Vec<Word> = []
+    let b: [u8] = text
+    let i: u64 = 0
+    let line: u64 = 1
+    let fresh = true
+    while i < b.len() {
+        let c = b[i]
+        if c == '\n' {
+            line += 1
+            fresh = true
+            i += 1
+        } else if c == ' ' || c == '\t' || c == '\r' {
+            i += 1
+        } else if c == '/' && i + 1 < b.len() && b[i + 1] == '/' {
+            while i < b.len() && b[i] != '\n' { i += 1 }
+        } else {
+            let from = i
+            let kind = Kind.Sign
+            if is_digit(c) {
+                kind = .Number
+                while i < b.len() && (is_digit(b[i]) || (b[i] == '.' && i + 1 < b.len() && is_digit(b[i + 1]))) { i += 1 }
+            } else if is_name(c) {
+                kind = .Name
+                while i < b.len() && is_name(b[i]) { i += 1 }
+            } else {
+                let pair = i + 1 < b.len() && is_pair(c, b[i + 1])
+                i += if pair { 2 } else { 1 }
+            }
+            out.push(Word { kind, from, to: i, line, after_line: fresh })
+            fresh = false
+        }
+    }
+    out.push(Word { kind: .End, from: b.len(), to: b.len(), line, after_line: true })
+    out
+}
+
+fn Reader.word(r: Reader) -> str { r.text[r.words[r.at].from..r.words[r.at].to].clone() }
+fn Reader.is(r: Reader, s: str) -> bool { r.text[r.words[r.at].from..r.words[r.at].to] == s }
+fn Reader.kind(r: Reader) -> Kind { r.words[r.at].kind }
+fn Reader.fresh(r: Reader) -> bool { r.words[r.at].after_line }
+fn Reader.refuse(r: Reader, why: str) -> Refused { Refused { line: r.words[r.at].line, why: why.clone() } }
+
+fn Reader.take(mut r: Reader) -> str {
+    let w = r.word()
+    if r.kind() != .End { r.at += 1 }
+    w
+}
+
+fn Reader.eat(mut r: Reader, s: str) -> bool {
+    let yes = r.is(s)
+    if yes { r.at += 1 }
+    yes
+}
+
+fn Reader.want(mut r: Reader, s: str) fails { Refused } {
+    if !r.eat(s) { fail r.refuse("expected `$s`, found `${r.word()}`") }
+}
+
+fn Reader.name(mut r: Reader) -> str fails { Refused } {
+    if r.kind() != .Name { fail r.refuse("expected a name, found `${r.word()}`") }
+    let n = r.take()
+    // Words that are free in Blood and taken in Metal.
+    match n {
+        "half" | "short" | "float" | "uint" | "int" | "device" | "constant" | "kernel" | "auto" | "static" => "${n}_"
+        _ => n
+    }
+}
+
+/// A condition in one pair of brackets.
+fn once(c: str) -> str {
+    let b: [u8] = c
+    let open: u64 = 0
+    for i in 0..b.len() {
+        if b[i] == '(' { open += 1 }
+        if b[i] == ')' { open -= 1 }
+        if open == 0 && i + 1 < b.len() { return "($c)" }
+    }
+    c.clone()
+}
+
+fn Reader.say(mut r: Reader, line: str) {
+    for _ in 0..r.depth { r.out.push("    ") }
+    r.out.push(line)
+    r.out.push("\n")
+}
+
+/// A type as Metal writes it. Slices are read-only buffers.
+fn Reader.type_name(mut r: Reader) -> str fails { Refused } {
+    if r.eat("[") {
+        let of = r.type_name()?
+        r.want("]")?
+        return "device const $of *"
+    }
+    let n = r.name()?
+    match n {
+        "f32" => "float"
+        "u32" => "uint"
+        "i32" => "int"
+        "bool" => "bool"
+        "simd" => {
+            r.want("<")?
+            r.want("f32")?
+            r.want(",")?
+            r.want("4")?
+            r.want(">")?
+            "float4"
+        }
+        "u64" => fail r.refuse("a shader has no u64")
+        _ => n
+    }
+}
+
+/// Lowers one file. `entry` is Metal text put after it.
+pub fn metal(text: str, before: str, entry: str) -> str fails { Refused } {
+    let r = Reader { text: text.clone(), words: cut(text)? }
+    // Metal reads from the top, Blood does not. So shapes come first, then the name of every function, then the functions.
+    let shapes = ""
+    let heads = ""
+    while r.kind() != .End {
+        if r.eat("namespace") {
+            let _ = r.name()?
+            continue
+        }
+        while r.eat("@") {
+            let _ = r.name()?
+            if r.eat("(") { while !r.eat(")") { let _ = r.take() } }
+        }
+        let _ = r.eat("pub")
+        if r.eat("const") {
+            let n = r.name()?
+            r.want(":")?
+            let t = r.type_name()?
+            r.want("=")?
+            let v = r.sum(0)?
+            shapes.push("constant $t $n = $v;\n")
+        } else if r.eat("struct") {
+            r.form(mut shapes)?
+        } else if r.eat("fn") {
+            r.function(mut heads)?
+        } else {
+            fail r.refuse("expected a constant, a struct or a function, found `${r.word()}`")
+        }
+    }
+    "$before$shapes$heads${r.out}$entry"
+}
+
+fn Reader.form(mut r: Reader, mut shapes: str) fails { Refused } {
+    let name = r.name()?
+    r.want("{")?
+    shapes.push("struct $name {\n")
+    let fields: Vec<str> = []
+    while !r.eat("}") {
+        let _ = r.eat("pub")
+        let f = r.name()?
+        r.want(":")?
+        let t = r.type_name()?
+        // Metal fills whole structs, so a default is only for Blood.
+        if r.eat("=") { let _ = r.sum(0)? }
+        let _ = r.eat(",")
+        shapes.push("    $t $f;\n")
+        fields.push(f)
+    }
+    shapes.push("};\n")
+    r.forms.push(Form { name, fields })
+}
+
+fn Reader.function(mut r: Reader, mut heads: str) fails { Refused } {
+    let name = r.name()?
+    r.want("(")?
+    let params: Vec<str> = []
+    while !r.eat(")") {
+        let p = r.name()?
+        r.want(":")?
+        let t = r.type_name()?
+        params.push("$t $p")
+        let _ = r.eat(",")
+    }
+    r.want("->")?
+    let back = r.type_name()?
+    let head = "static $back $name(${std.text.join(params, ", ")})"
+    heads.push("$head;\n")
+    r.say("$head {")
+    r.block(true)?
+    r.say("}")
+}
+
+/// The inside of a block, after its opening brace is still to come. With `gives`, the last line is the answer.
+fn Reader.block(mut r: Reader, gives: bool) fails { Refused } {
+    r.want("{")?
+    r.depth += 1
+    while !r.eat("}") {
+        if r.kind() == .End { fail r.refuse("a block is not closed") }
+        r.line(gives)?
+    }
+    r.depth -= 1
+}
+
+fn Reader.line(mut r: Reader, gives: bool) fails { Refused } {
+    if r.eat("let") {
+        let n = r.name()?
+        let t = if r.eat(":") { r.type_name()? } else { "auto" }
+        r.want("=")?
+        let v = r.sum(0)?
+        r.say("$t $n = $v;")
+        return
+    }
+    if r.eat("return") {
+        let v = r.sum(0)?
+        r.say("return $v;")
+        return
+    }
+    if r.eat("while") {
+        let c = r.sum(0)?
+        r.say("while ${once(c)} {")
+        r.block(false)?
+        r.say("}")
+        return
+    }
+    if r.is("if") && !r.if_is_value() {
+        let _ = r.take()
+        let c = r.sum(0)?
+        r.say("if ${once(c)} {")
+        r.block(false)?
+        while r.eat("else") {
+            if r.eat("if") {
+                let c2 = r.sum(0)?
+                r.say("} else if ${once(c2)} {")
+            } else {
+                r.say("} else {")
+            }
+            r.block(false)?
+        }
+        r.say("}")
+        return
+    }
+    let v = r.sum(0)?
+    for op in ["=", "+=", "-=", "*=", "/="] {
+        if r.eat(op) {
+            let to = r.sum(0)?
+            r.say("$v $op $to;")
+            return
+        }
+    }
+    if !gives || !r.is("}") { fail r.refuse("a value that nothing uses") }
+    r.say("return $v;")
+}
+
+/// Whether the `if` here ends the block, and so is its answer. Only one with an `else` and no statements can be.
+fn Reader.if_is_value(r: Reader) -> bool {
+    let i = r.at
+    let open: u64 = 0
+    let elses = false
+    while r.words[i].kind != .End {
+        let w = r.text[r.words[i].from..r.words[i].to]
+        if w == "{" { open += 1 }
+        if w == "let" || w == "return" || w == "=" { return false }
+        if w == "else" && open == 0 { elses = true }
+        if w == "}" {
+            if open == 0 { return elses }
+            open -= 1
+            let next = r.text[r.words[i + 1].from..r.words[i + 1].to]
+            if open == 0 && next != "else" { return elses && next == "}" }
+        }
+        i += 1
+    }
+    false
+}
+
+fn strength(op: str) -> u64 {
+    match op {
+        "||" => 1
+        "&&" => 2
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => 3
+        "+" | "-" => 4
+        "*" | "/" | "%" => 5
+        _ => 0
+    }
+}
+
+/// An expression whose operators all bind harder than `over`.
+fn Reader.sum(mut r: Reader, over: u64) -> str fails { Refused } {
+    let left = r.part()?
+    loop {
+        let op = r.word()
+        let s = strength(op)
+        if s == 0 || s <= over || r.fresh() { break }
+        let _ = r.take()
+        let right = r.sum(s)?
+        left = "($left $op $right)"
+    }
+    left
+}
+
+fn Reader.part(mut r: Reader) -> str fails { Refused } {
+    let v = ""
+    if r.eat("(") {
+        let of = r.sum(0)?
+        r.want(")")?
+        v = once(of)
+    } else if r.eat("!") {
+        v = "!${r.part()?}"
+    } else if r.eat("-") {
+        v = "-${r.part()?}"
+    } else if r.eat("if") {
+        let c = r.sum(0)?
+        r.want("{")?
+        let a = r.sum(0)?
+        r.want("}")?
+        r.want("else")?
+        r.want("{")?
+        let b = r.sum(0)?
+        r.want("}")?
+        v = "($c ? $a : $b)"
+    } else if r.kind() == .Number {
+        let n = r.take()
+        v = if n.contains(".") { "${n}f" } else { n }
+    } else {
+        let n = r.name()?
+        if r.is("(") && !r.fresh() {
+            v = "$n(${r.args()?})"
+        } else if r.is("{") && r.form_named(n) is .Some(i) {
+            v = r.filled(i)?
+        } else {
+            v = n
+        }
+    }
+    while !r.fresh() {
+        if r.eat(".") {
+            let m = r.name()?
+            if r.is("(") {
+                let more = r.args()?
+                v = method(m, v, more) ?? fail r.refuse("a shader has no `$m`")
+            } else {
+                v = "$v.$m"
+            }
+        } else if r.eat("[") {
+            let i = r.sum(0)?
+            r.want("]")?
+            v = "$v[$i]"
+        } else {
+            break
+        }
+    }
+    v
+}
+
+fn method(m: str, on: str, more: str) -> Option<str> {
+    let name = match m {
+        "to_f32" => "float"
+        "to_u32" | "to_u64" => "uint"
+        "to_i32" => "int"
+        "abs" => "fabs"
+        "sqrt" | "floor" | "ceil" | "exp" | "log2" | "sin" | "cos" | "pow" | "fract" => m
+        _ => return .None
+    }
+    .Some(if more.is_empty() { "$name($on)" } else { "$name($on, $more)" })
+}
+
+fn Reader.args(mut r: Reader) -> str fails { Refused } {
+    r.want("(")?
+    let out: Vec<str> = []
+    while !r.eat(")") {
+        out.push(r.sum(0)?)
+        let _ = r.eat(",")
+    }
+    std.text.join(out, ", ")
+}
+
+fn Reader.form_named(r: Reader, name: str) -> Option<u64> {
+    for i in 0..r.forms.len() { if r.forms[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// A struct written out in full. Metal takes the values in the order of its fields.
+fn Reader.filled(mut r: Reader, form: u64) -> str fails { Refused } {
+    r.want("{")?
+    let name = r.forms[form].name.clone()
+    let fields = r.forms[form].fields.clone()
+    let got: Vec<Option<str>> = [.None for _ in fields]
+    while !r.eat("}") {
+        let f = r.name()?
+        r.want(":")?
+        let v = r.sum(0)?
+        let _ = r.eat(",")
+        let known = false
+        for i in 0..fields.len() {
+            if fields[i] == f {
+                got[i] = .Some(v.clone())
+                known = true
+            }
+        }
+        if !known { fail r.refuse("`$name` has no `$f`") }
+    }
+    let out: Vec<str> = []
+    for i in 0..fields.len() {
+        let .Some(v) = got[i].clone() else { fail r.refuse("`$name` needs `${fields[i]}` here") }
+        out.push(v)
+    }
+    "$name{${std.text.join(out, ", ")}}"
+}

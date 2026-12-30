@@ -1,0 +1,74 @@
+/// Where a shape is put on the canvas.
+namespace liquid
+
+/// x' = a x + c y + e, y' = b x + d y + f, as SVG writes it.
+@derive(Copy)
+pub struct Place {
+    pub a: f64 = 1.0
+    pub b: f64 = 0.0
+    pub c: f64 = 0.0
+    pub d: f64 = 1.0
+    pub e: f64 = 0.0
+    pub f: f64 = 0.0
+}
+
+/// Moves by `x`, `y` after growing by `k` about `cx`, `cy`.
+pub fn Place.at(x: f64, y: f64, k: f64 = 1.0, cx: f64 = 0.0, cy: f64 = 0.0) -> Place {
+    Place { a: k, d: k, e: x + cx - k * cx, f: y + cy - k * cy }
+}
+
+/// First `n`, then `m`.
+pub fn Place.after(m: Place, n: Place) -> Place {
+    Place {
+        a: m.a * n.a + m.c * n.b
+        b: m.b * n.a + m.d * n.b
+        c: m.a * n.c + m.c * n.d
+        d: m.b * n.c + m.d * n.d
+        e: m.a * n.e + m.c * n.f + m.e
+        f: m.b * n.e + m.d * n.f + m.f
+    }
+}
+
+/// The pane with its shape read from `f`, put on the canvas by `m`. A shape squeezed flat is not there.
+pub fn Pane.lay(p: Pane, f: Field, m: Place) -> Pane {
+    let q = p
+    q.field = f.start
+    q.wide = f.wide
+    q.high = f.high
+    q.cells = f.cells.to_f32()
+    let det = m.a * m.d - m.b * m.c
+    if det.abs() < 0.000001 {
+        q.present = 0.0
+        q.ax = 0.0
+        q.by = 0.0
+        q.glow = 0.0
+        return q
+    }
+    let k = f.cells / det
+    q.ax = (m.d * k).to_f32()
+    q.bx = ((0.0 - m.c) * k).to_f32()
+    q.cx = ((m.c * m.f - m.d * m.e) * k - f.x * f.cells).to_f32()
+    q.ay = ((0.0 - m.b) * k).to_f32()
+    q.by = (m.a * k).to_f32()
+    q.cy = ((m.b * m.e - m.a * m.f) * k - f.y * f.cells).to_f32()
+    // The two lengths a unit circle is stretched to.
+    let half = (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d) * 0.5
+    let rest = std.f64.max(half * half - det * det, 0.0).sqrt()
+    q.scale = (half + rest).sqrt().to_f32()
+    q.squeeze = std.f64.max(half - rest, 0.0).sqrt().to_f32()
+    // Turned away, a sheet shows less of its round edge.
+    let turned = q.squeeze / q.scale
+    q.bevel = q.bevel * turned
+    q.bend = q.bend * turned
+    // The colour runs from the top of the shape to its bottom, wherever that is now.
+    let ys: [f64; 4] = [m.b * f.left + m.d * f.top, m.b * f.right + m.d * f.top, m.b * f.left + m.d * f.bottom, m.b * f.right + m.d * f.bottom]
+    let lo = ys[0]
+    let hi = ys[0]
+    for y in ys {
+        lo = std.f64.min(lo, y)
+        hi = std.f64.max(hi, y)
+    }
+    q.from_y = (lo + m.f).to_f32()
+    q.to_y = (hi + m.f).to_f32()
+    q
+}

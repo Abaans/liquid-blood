@@ -1,0 +1,62 @@
+/// The Metal calls Liquid Blood makes, each one straight from Blood.
+namespace liquid.metal
+
+/// Something macOS gave us.
+@derive(Copy)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+/// Why Metal could not do it.
+pub struct Broken { pub why: str }
+
+@derive(Copy)
+@repr(C)
+pub struct Size { pub wide: u64, pub high: u64, pub deep: u64 = 1 }
+
+@derive(Copy)
+@repr(C)
+pub struct Region { pub x: u64 = 0, pub y: u64 = 0, pub z: u64 = 0, pub wide: u64, pub high: u64, pub deep: u64 = 1 }
+
+pub extern service Metal {
+    fn device() -> Option<Obj> = "MTLCreateSystemDefaultDevice"
+    fn release(o: Obj) = "objc_release"
+    fn retain(o: Obj) -> Obj = "objc_retain"
+    fn pool() -> u64 = "objc_autoreleasePoolPush"
+    fn drain(pool: u64) = "objc_autoreleasePoolPop"
+    @objc_class("MTLTextureDescriptor") fn texture_class() -> objc.ObjcClass
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> Obj
+    @objc("UTF8String") fn utf8(s: Obj) -> std.ffi.CStr
+    @objc("localizedDescription") fn describe(error: Obj) -> Obj
+    @objc("name") fn name(device: Obj) -> Obj
+    @objc("newCommandQueue") fn queue(device: Obj) -> Obj
+    @objc("newLibraryWithSource:options:error:")
+    fn library(device: Obj, source: Obj, options: Option<Obj>, mut error: Option<Obj>) -> Option<Obj>
+    @objc("newFunctionWithName:") fn function(library: Obj, name: Obj) -> Option<Obj>
+    @objc("newComputePipelineStateWithFunction:error:") fn pipeline(device: Obj, f: Obj, mut error: Option<Obj>) -> Option<Obj>
+    @objc("newBufferWithLength:options:") fn buffer(device: Obj, bytes: u64, options: u64) -> Option<Obj>
+    @objc("contents") fn contents(buffer: Obj) -> Obj
+    fn copy_floats(to: Obj, @ptr from: [f32], bytes: u64) -> Obj = "memcpy"
+    fn copy_panes(to: Obj, @ptr from: [liquid.Pane], bytes: u64) -> Obj = "memcpy"
+    fn copy_tiles(to: Obj, @ptr from: [Tile], bytes: u64) -> Obj = "memcpy"
+    @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:")
+    fn describe_texture(c: objc.ObjcClass, format: u64, wide: u64, high: u64, steps: bool) -> Obj
+    @objc("setUsage:") fn set_usage(d: Obj, usage: u64)
+    @objc("setStorageMode:") fn set_storage(d: Obj, mode: u64)
+    @objc("newTextureWithDescriptor:") fn texture(device: Obj, d: Obj) -> Option<Obj>
+    @objc("getBytes:bytesPerRow:fromRegion:mipmapLevel:")
+    fn read(t: Obj, @ptr mut into: [u8], row: u64, move from: Region, level: u64)
+    @objc("commandBuffer") fn commands(queue: Obj) -> Obj
+    @objc("computeCommandEncoder") fn encoder(commands: Obj) -> Obj
+    @objc("setComputePipelineState:") fn use_pipeline(e: Obj, p: Obj)
+    @objc("setBuffer:offset:atIndex:") fn set_buffer(e: Obj, b: Obj, offset: u64, i: u64)
+    @objc("setBytes:length:atIndex:") fn set_number(e: Obj, @ptr n: [u32], bytes: u64, i: u64)
+    @objc("setTexture:atIndex:") fn set_texture(e: Obj, t: Obj, i: u64)
+    @objc("dispatchThreads:threadsPerThreadgroup:") fn dispatch(e: Obj, move threads: Size, move group: Size)
+    @objc("endEncoding") fn end(e: Obj)
+    @objc("commit") fn commit(commands: Obj)
+    @objc("waitUntilCompleted") fn wait(commands: Obj)
+    @objc("status") fn status(commands: Obj) -> u64
+    @objc("GPUStartTime") fn started(commands: Obj) -> f64
+    @objc("GPUEndTime") fn ended(commands: Obj) -> f64
+}

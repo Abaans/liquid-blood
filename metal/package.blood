@@ -1,0 +1,25 @@
+/// Draws Liquid Blood scenes with Metal. Every system name the package may call is listed under `symbols`.
+Package {
+    name: "liquid.metal"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "liquid", caps: [] }
+        Dep { name: "objc", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "MTLCreateSystemDefaultDevice", "MTLTextureDescriptor", "MTLCompileOptions", "NSString",
+            "new", "retain", "objc_retain", "objc_release", "stringWithUTF8String:", "UTF8String", "localizedDescription", "name",
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "memcpy",
+            "newCommandQueue", "newLibraryWithSource:options:error:", "newFunctionWithName:",
+            "newComputePipelineStateWithFunction:error:", "newBufferWithLength:options:", "contents",
+            "texture2DDescriptorWithPixelFormat:width:height:mipmapped:", "setUsage:", "setStorageMode:", "newTextureWithDescriptor:",
+            "commandBuffer", "computeCommandEncoder", "setComputePipelineState:", "setBuffer:offset:atIndex:",
+            "setBytes:length:atIndex:", "setTexture:atIndex:", "dispatchThreads:threadsPerThreadgroup:", "endEncoding",
+            "commit", "waitUntilCompleted", "status", "GPUStartTime", "GPUEndTime",
+            "getBytes:bytesPerRow:fromRegion:mipmapLevel:",
+        ]
+        macos: Link { frameworks: ["Foundation", "Metal"] }
+    }
+}

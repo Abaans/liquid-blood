@@ -1,0 +1,6 @@
+Package {
+ name: "liquid.cli"
+ version: "0.1.0"
+ caps: [.Env, .Fs, .Stdio, .Scheduler]
+ deps: [Dep { name: "liquid", caps: [] }, Dep { name: "image", source: .Blood }]
+}

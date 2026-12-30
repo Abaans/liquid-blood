@@ -1,0 +1,346 @@
+/// The glass shader. This file is the only description of how the glass looks.
+///
+/// Blood compiles it for the processor. `lower` turns the same file into Metal for the GPU, so both draw one picture.
+/// It keeps to a small part of Blood: numbers, four-lane light, flat structs, `let`, `if`, `while` and calls.
+///
+/// One ray goes down through the stack for every pixel. Each sheet of glass moves it, spreads it and colours it, and
+/// every one of those is a multiply and an add on the light below. So the whole stack is one pass, with no copy of the
+/// screen and no blur in between: a spread ray simply reads softer edges from the sheets under it.
+namespace liquid
+
+/// One sheet of glass, or one part of a sheet that is fused from several.
+@derive(Copy)
+@repr(C)
+pub struct Pane {
+    /// Canvas to field cells: the inverse of where the shape was put.
+    pub ax: f32 = 1.0
+    pub bx: f32 = 0.0
+    pub cx: f32 = 0.0
+    pub ay: f32 = 0.0
+    pub by: f32 = 1.0
+    pub cy: f32 = 0.0
+    /// Canvas units for one unit of the shape, the most and the least over all directions.
+    pub scale: f32 = 1.0
+    pub squeeze: f32 = 1.0
+    /// Where its field starts, and the cells across and down.
+    pub field: u32 = 0
+    pub wide: u32 = 0
+    pub high: u32 = 0
+    /// Cells for one unit of the shape.
+    pub cells: f32 = 1.0
+    /// How far the shape flows to meet the next part. 0 ends the sheet here.
+    pub fuse: f32 = 0.0
+    /// 1 when the next part belongs to this sheet too.
+    pub joined: u32 = 0
+    /// Grows the shape, or shrinks it below 0.
+    pub grow: f32 = 0.0
+    /// Whether the sheet is there at all, 0 to 1.
+    pub present: f32 = 1.0
+    /// How strong its own colour is, and how much it hides of what is under it. Glass that hides less than it adds
+    /// gets brighter where sheets lie on each other.
+    pub body: f32 = 0.6
+    pub hide: f32 = 0.38
+    /// Light of its colour at the top and at the bottom.
+    pub top_r: f32 = 0.5
+    pub top_g: f32 = 0.5
+    pub top_b: f32 = 0.5
+    pub low_r: f32 = 0.2
+    pub low_g: f32 = 0.2
+    pub low_b: f32 = 0.2
+    /// Where the colour runs from and to, down the canvas.
+    pub from_y: f32 = 0.0
+    pub to_y: f32 = 24.0
+    /// What it lets through, for each colour.
+    pub pass_r: f32 = 1.0
+    pub pass_g: f32 = 1.0
+    pub pass_b: f32 = 1.0
+    /// How wide the round edge is, how far it bends light, and how much it spreads it.
+    pub bevel: f32 = 1.6
+    pub bend: f32 = 0.5
+    pub frost: f32 = 0.05
+    /// Rim light: its width, and how strong it is at the top, at the bottom and all round.
+    pub rim: f32 = 0.07
+    pub rim_top: f32 = 1.0
+    pub rim_low: f32 = 0.35
+    pub rim_side: f32 = 0.12
+    /// A wide faint light inside the edge.
+    pub sheen: f32 = 0.06
+    /// The thin dark line outside.
+    pub line: f32 = 0.5
+    /// Shadow: how far it falls, how soft it is and how dark, and how much of its own colour it keeps.
+    pub drop: f32 = 0.5
+    pub soft: f32 = 0.9
+    pub shade: f32 = 0.35
+    pub stain: f32 = 0.25
+    /// Light it gives off by itself, and how far that reaches.
+    pub glow: f32 = 0.0
+    pub reach: f32 = 4.0
+}
+
+/// What every pixel of one picture shares.
+@derive(Copy)
+@repr(C)
+pub struct View {
+    /// Canvas units at the top left of the picture, and for one pixel.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub unit: f32 = 1.0
+    pub panes: u32 = 0
+    /// The first of them.
+    pub first: u32 = 0
+    /// The colour behind everything, top and bottom, and how solid it is.
+    pub back_top_r: f32 = 0.0
+    pub back_top_g: f32 = 0.0
+    pub back_top_b: f32 = 0.0
+    pub back_low_r: f32 = 0.0
+    pub back_low_g: f32 = 0.0
+    pub back_low_b: f32 = 0.0
+    pub back: f32 = 0.0
+    pub height: f32 = 24.0
+    /// A picture behind the glass, in half steps: its size, and pixels for one unit. 0 wide is none.
+    pub under_wide: u32 = 0
+    pub under_high: u32 = 0
+    pub under_scale: f32 = 1.0
+    pub under_steps: u32 = 0
+}
+
+/// Distance to an edge, below 0 inside, and the way out.
+@derive(Copy)
+pub struct Edge {
+    pub far: f32
+    pub nx: f32
+    pub ny: f32
+}
+
+@derive(Copy)
+pub struct Ray {
+    x: f32
+    y: f32
+    /// Half the width of what one pixel sees. Frost makes it grow.
+    wide: f32
+    /// Light gathered so far, and how much of what lies below still gets through.
+    seen: simd<f32, 4>
+    through: simd<f32, 4>
+}
+
+/// How far fields reach past their shape, in units.
+pub const REACH: f32 = 3.0
+
+/// The field at a point, smoothed over three cells each way so that its slope has no steps.
+pub fn edge_at(p: Pane, fields: [f32], x: f32, y: f32) -> Edge {
+    let u = p.ax * x + p.bx * y + p.cx
+    let v = p.ay * x + p.by * y + p.cy
+    let last_u = p.wide.to_f32() - 1.5
+    let last_v = p.high.to_f32() - 1.5
+    let iu = within(u, 1.5, last_u)
+    let iv = within(v, 1.5, last_v)
+    let ku = iu.floor()
+    let kv = iv.floor()
+    let fu = iu - ku - 0.5
+    let fv = iv - kv - 0.5
+    let a0 = 0.5 * (0.5 - fu) * (0.5 - fu)
+    let a1 = 0.75 - fu * fu
+    let a2 = 0.5 * (0.5 + fu) * (0.5 + fu)
+    let b0 = 0.5 * (0.5 - fv) * (0.5 - fv)
+    let b1 = 0.75 - fv * fv
+    let b2 = 0.5 * (0.5 + fv) * (0.5 + fv)
+    let at = p.field + (kv.to_u32() - 1) * p.wide + ku.to_u32() - 1
+    let r0 = at.to_u64()
+    let r1 = (at + p.wide).to_u64()
+    let r2 = (at + p.wide + p.wide).to_u64()
+    let f00 = fields[r0]
+    let f01 = fields[r0 + 1]
+    let f02 = fields[r0 + 2]
+    let f10 = fields[r1]
+    let f11 = fields[r1 + 1]
+    let f12 = fields[r1 + 2]
+    let f20 = fields[r2]
+    let f21 = fields[r2 + 1]
+    let f22 = fields[r2 + 2]
+    let h0 = a0 * f00 + a1 * f01 + a2 * f02
+    let h1 = a0 * f10 + a1 * f11 + a2 * f12
+    let h2 = a0 * f20 + a1 * f21 + a2 * f22
+    let d0 = (fu - 0.5) * f00 - 2.0 * fu * f01 + (fu + 0.5) * f02
+    let d1 = (fu - 0.5) * f10 - 2.0 * fu * f11 + (fu + 0.5) * f12
+    let d2 = (fu - 0.5) * f20 - 2.0 * fu * f21 + (fu + 0.5) * f22
+    let gu = b0 * d0 + b1 * d1 + b2 * d2
+    let gv = (fv - 0.5) * h0 - 2.0 * fv * h1 + (fv + 0.5) * h2
+    // Past the field, the way back to it counts too.
+    let ou = u - iu
+    let ov = v - iv
+    let out = (ou * ou + ov * ov).sqrt() / p.cells
+    let gx = p.ax * gu + p.ay * gv
+    let gy = p.bx * gu + p.by * gv
+    let len = most((gx * gx + gy * gy).sqrt(), 0.000001)
+    // A squeezed shape has its edges closer together one way than the other. The slope says how much, right here.
+    let scale = within(1.0 / len, p.squeeze, p.scale)
+    Edge { far: (b0 * h0 + b1 * h1 + b2 * h2 + out) * scale - p.grow, nx: gx / len, ny: gy / len }
+}
+
+/// Light behind the glass.
+pub fn back_light(view: View, under: [f32], x: f32, y: f32, wide: f32) -> simd<f32, 4> {
+    let t = within(y / view.height, 0.0, 1.0)
+    let plain = light(mix(view.back_top_r, view.back_low_r, t), mix(view.back_top_g, view.back_low_g, t), mix(view.back_top_b, view.back_low_b, t), 1.0)
+    if view.under_wide == 0 { return plain * even(view.back) }
+    // Each step is half the size of the one before. The two nearest to the width of the ray are mixed.
+    let level = within((most(wide * view.under_scale * 2.0, 1.0)).log2(), 0.0, view.under_steps.to_f32() - 1.0)
+    let step = level.floor().to_u32()
+    let near = under_step(view, under, x, y, step)
+    if step + 1 >= view.under_steps { return near }
+    blend(near, under_step(view, under, x, y, step + 1), level - level.floor())
+}
+
+/// One step of the picture behind, smooth between its pixels.
+pub fn under_step(view: View, under: [f32], x: f32, y: f32, step: u32) -> simd<f32, 4> {
+    let start: u32 = 0
+    let w = view.under_wide
+    let h = view.under_high
+    let k = view.under_scale
+    let i: u32 = 0
+    while i < step {
+        start = start + w * h * 4
+        w = (w + 1) / 2
+        h = (h + 1) / 2
+        k = k * 0.5
+        i = i + 1
+    }
+    let u = within((x - view.x) * k - 0.5, 0.0, w.to_f32() - 1.0)
+    let v = within((y - view.y) * k - 0.5, 0.0, h.to_f32() - 1.0)
+    let iu = u.floor().to_u32()
+    let iv = v.floor().to_u32()
+    let ju = if iu + 1 < w { iu + 1 } else { iu }
+    let jv = if iv + 1 < h { iv + 1 } else { iv }
+    let fu = u - u.floor()
+    let fv = v - v.floor()
+    let a = blend(texel(under, start + (iv * w + iu) * 4), texel(under, start + (iv * w + ju) * 4), fu)
+    let b = blend(texel(under, start + (jv * w + iu) * 4), texel(under, start + (jv * w + ju) * 4), fu)
+    blend(a, b, fv)
+}
+
+pub fn texel(under: [f32], at: u32) -> simd<f32, 4> {
+    let i = at.to_u64()
+    light(under[i], under[i + 1], under[i + 2], under[i + 3])
+}
+
+/// Two parts joined into one edge, with a neck where they come near: the smaller distance, rounded where they are alike.
+pub fn joined_share(a: f32, b: f32, k: f32) -> f32 {
+    let h = most(k - (a - b).abs(), 0.0)
+    let n = 0.5 * h / most(k, 0.0001)
+    if a < b { n } else { 1.0 - n }
+}
+
+pub fn joined_far(a: f32, b: f32, k: f32) -> f32 {
+    let h = most(k - (a - b).abs(), 0.0)
+    least(a, b) - 0.25 * h * h / most(k, 0.0001)
+}
+
+/// How much of a soft edge lies below 0: 1 well inside, 0 well outside.
+pub fn covered(far: f32, half: f32) -> f32 {
+    let t = within(0.5 - far / (2.0 * half), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The light one pixel gets: red, green and blue as light, and how solid it is.
+pub fn glass_pixel(view: View, panes: [Pane], fields: [f32], under: [f32], px: f32, py: f32) -> simd<f32, 4> {
+    let ray = Ray { x: view.x + px * view.unit, y: view.y + py * view.unit, wide: view.unit * 0.75, seen: even(0.0), through: even(1.0) }
+    let left = view.panes
+    while left > 0 {
+        left = left - 1
+        let i = view.first + left
+        // A sheet's parts lie together. The last one is read first.
+        let p = panes[i.to_u64()]
+        let e = edge_at(p, fields, ray.x, ray.y)
+        let below = edge_at(p, fields, ray.x, ray.y - p.drop).far
+        let more = left > 0
+        while more {
+            let q = panes[(view.first + left - 1).to_u64()]
+            if q.joined == 0 {
+                more = false
+            } else {
+                let f = edge_at(q, fields, ray.x, ray.y)
+                let share = joined_share(e.far, f.far, q.fuse)
+                e = Edge { far: joined_far(e.far, f.far, q.fuse), nx: mix(e.nx, f.nx, share), ny: mix(e.ny, f.ny, share) }
+                below = joined_far(below, edge_at(q, fields, ray.x, ray.y - p.drop).far, q.fuse)
+                p = mix_panes(p, q, share)
+                left = left - 1
+                more = left > 0
+            }
+        }
+        ray = through_sheet(ray, p, e, below)
+    }
+    let behind = back_light(view, under, ray.x, ray.y, ray.wide)
+    let sum = ray.seen + ray.through * behind
+    let through = (lane(ray.through, 0) + lane(ray.through, 1) + lane(ray.through, 2)) / 3.0
+    let solid = 1.0 - through * (1.0 - lane(behind, 3))
+    light(lane(sum, 0), lane(sum, 1), lane(sum, 2), within(solid, 0.0, 1.0))
+}
+
+/// Where two shapes fuse, so does what they are made of.
+pub fn mix_panes(a: Pane, b: Pane, t: f32) -> Pane {
+    let p = a
+    p.body = mix(a.body, b.body, t)
+    p.hide = mix(a.hide, b.hide, t)
+    p.top_r = mix(a.top_r, b.top_r, t)
+    p.top_g = mix(a.top_g, b.top_g, t)
+    p.top_b = mix(a.top_b, b.top_b, t)
+    p.low_r = mix(a.low_r, b.low_r, t)
+    p.low_g = mix(a.low_g, b.low_g, t)
+    p.low_b = mix(a.low_b, b.low_b, t)
+    p.pass_r = mix(a.pass_r, b.pass_r, t)
+    p.pass_g = mix(a.pass_g, b.pass_g, t)
+    p.pass_b = mix(a.pass_b, b.pass_b, t)
+    p.from_y = mix(a.from_y, b.from_y, t)
+    p.to_y = mix(a.to_y, b.to_y, t)
+    p.present = mix(a.present, b.present, t)
+    p.glow = mix(a.glow, b.glow, t)
+    p
+}
+
+/// What one sheet does to a ray.
+pub fn through_sheet(ray: Ray, p: Pane, e: Edge, below: f32) -> Ray {
+    let out = ray
+    let far = e.far
+    // Far from everything the sheet does.
+    if far > REACH - 0.2 && below > REACH - 0.2 && p.glow <= 0.0 { return out }
+    let inside = covered(far, ray.wide) * p.present
+    let t = within((ray.y - p.from_y) / most(p.to_y - p.from_y, 0.001), 0.0, 1.0)
+    let color = light(mix(p.top_r, p.low_r, t), mix(p.top_g, p.low_g, t), mix(p.top_b, p.low_b, t), 1.0)
+
+    // Outside: a short soft shadow, and a thin dark line that parts the sheet from what is under it.
+    let shadow = p.shade * covered(below, p.soft)
+    let line_wide = most(0.05, ray.wide * 0.9)
+    let line = p.line * covered((far - line_wide).abs() - line_wide * 0.5, line_wide)
+    let dark = (1.0 - (1.0 - shadow) * (1.0 - line)) * p.present
+    let shade = even(1.0) - (even(1.0) - color * even(p.stain)) * even(dark)
+
+    // The round edge bends light toward the middle, most at the rim and not at all past the bevel.
+    let depth = within(0.0 - far / p.bevel, 0.0, 1.0)
+    let u = 1.0 - depth
+    let lens = p.bend * u * u * u * inside
+
+    // Light on the rim. It takes the colour of the glass, and lifts what is behind it.
+    let rim_wide = most(p.rim, ray.wide * 0.8)
+    let near_rim = 1.0 - within((far + rim_wide * 0.5).abs() / rim_wide, 0.0, 1.0)
+    let rim = near_rim * near_rim * (3.0 - 2.0 * near_rim)
+    let up = most(0.0 - e.ny, 0.0)
+    let down = most(e.ny, 0.0)
+    // A line thinner than a pixel is drawn a pixel wide and weaker.
+    let thin = within(p.rim / rim_wide, 0.0, 1.0)
+    let lit = rim * thin * (p.rim_side + p.rim_top * up * up + p.rim_low * down * down)
+    let sheen = p.sheen * u * u * (0.4 + 0.6 * up + 0.25 * down)
+
+    let clear = even(1.0 - p.hide)
+    let passes = light(p.pass_r, p.pass_g, p.pass_b, 1.0)
+    let body = color * even(p.body)
+    let bright = blend(color, even(1.0), 0.45)
+    let adds = body + bright * even(lit * 0.8 + sheen)
+    let lets = clear * passes * even(1.0 + lit * 1.2)
+
+    let own = even(p.glow * p.present * (0.0 - most(far, 0.0) / p.reach).exp() * (0.0 - most(far, 0.0) / p.reach).exp())
+    out.seen = ray.seen + ray.through * (adds * even(inside) + color * own * even(1.0 - inside * 0.4))
+    out.through = ray.through * (lets * even(inside) + shade * even(1.0 - inside))
+    out.x = ray.x - e.nx * lens
+    out.y = ray.y - e.ny * lens
+    out.wide = ray.wide + p.frost * inside * (1.0 + u)
+    out
+}

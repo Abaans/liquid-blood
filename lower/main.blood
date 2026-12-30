@@ -1,0 +1,55 @@
+/// Writes the Metal form of a shader kept in Blood: `lower shade.blood kernel.blood`.
+namespace liquid.lower
+
+/// The words of `glass/words.blood` in Metal, which already has most of them.
+const WORDS: str = """
+#include <metal_stdlib>
+using namespace metal;
+static inline float4 light(float r, float g, float b, float a) { return float4(r, g, b, a); }
+static inline float4 even(float x) { return float4(x); }
+static inline float lane(float4 v, uint i) { return v[i]; }
+static inline float4 blend(float4 a, float4 b, float t) { return a + (b - a) * t; }
+static inline float least(float a, float b) { return a < b ? a : b; }
+static inline float most(float a, float b) { return a > b ? a : b; }
+static inline float within(float x, float lo, float hi) { return least(most(x, lo), hi); }
+"""
+
+/// One call of the shader for every pixel, and the change from light to screen values.
+const ENTRY: str = """
+static float screen(float v, uint2 at) {
+    float c = clamp(v, 0.0f, 1.0f);
+    float e = c <= 0.0031308f ? c * 12.92f : 1.055f * pow(c, 0.4166667f) - 0.055f;
+    float n = fract(52.982918f * fract(0.06711056f * float(at.x) + 0.00583715f * float(at.y)));
+    return clamp(floor(e * 255.0f + n), 0.0f, 255.0f) / 255.0f;
+}
+struct Tile { uint left; uint top; uint wide; uint high; View view; };
+kernel void glass_tiles(device const Tile *tiles [[buffer(0)]], device const Pane *panes [[buffer(1)]],
+                        device const float *fields [[buffer(2)]], device const float *under [[buffer(3)]],
+                        constant uint &at [[buffer(4)]], texture2d<float, access::write> out [[texture(0)]],
+                        uint2 px [[thread_position_in_grid]]) {
+    device const Tile &tile = tiles[at];
+    float4 v = glass_pixel(tile.view, panes, fields, under, float(px.x) + 0.5f, float(px.y) + 0.5f);
+    float k = v.a > 0.0f ? 1.0f / v.a : 0.0f;
+    out.write(float4(screen(v.r * k, px), screen(v.g * k, px), screen(v.b * k, px), clamp(v.a, 0.0f, 1.0f)), px + uint2(tile.left, tile.top));
+}
+"""
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } { run() }
+}
+
+fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: lower SHADER.blood OUT.blood")
+        return 2
+    }
+    let text = std.sys.Fs.read_text(args[0]) catch { _ => return 2 }
+    let made = metal(text, WORDS, ENTRY) catch { Refused { line, why } => {
+        std.sys.Stdio.eprintln("${args[0]}:$line: $why")
+        return 1
+    } }
+    let file = "/// Made from `glass/shade.blood` by `lower`. Do not edit it: edit the shader and run `scripts/shader.sh`.\nnamespace liquid.metal\n\npub const GLASS: str = r#\"$made\"#\n"
+    std.sys.write_text(args[1], file) catch { _ => return 2 }
+    0
+}

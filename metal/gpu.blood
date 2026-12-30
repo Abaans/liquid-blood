@@ -1,0 +1,121 @@
+/// Draws any number of glass pictures in one pass.
+namespace liquid.metal
+
+/// Where one picture goes on the target. The shader reads the same struct.
+@derive(Copy)
+@repr(C)
+pub struct Tile {
+    pub left: u32 = 0
+    pub top: u32 = 0
+    pub wide: u32
+    pub high: u32
+    pub view: liquid.View
+}
+
+/// A buffer the processor writes and the GPU reads. It grows and is then used again.
+struct Store { handle: Option<Obj> = .None, room: u64 = 0 }
+
+pub struct Gpu {
+    device: Obj
+    queue: Obj
+    glass: Obj
+    tiles: Store = Store {}
+    panes: Store = Store {}
+    fields: Store = Store {}
+    under: Store = Store {}
+    target: Option<Obj> = .None
+    wide: u64 = 0
+    high: u64 = 0
+    /// GPU time of the last draw, in seconds.
+    pub seconds: f64 = 0.0
+}
+
+fn text(s: str) -> Obj needs { Metal } fails { Broken } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => fail Broken { why: "NUL in text" } }
+        Metal.string(Metal.string_class(), c)
+    }
+}
+
+fn reason(error: Option<Obj>) -> str needs { Metal } {
+    let .Some(e) = error else { return "Metal gave no reason" }
+    Metal.utf8(Metal.describe(e)).to_str() ?? "Metal's reason is not text"
+}
+
+pub fn Gpu.open() -> Gpu needs { Metal } fails { Broken } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    let .Some(device) = Metal.device() else { fail Broken { why: "this machine has no Metal device" } }
+    let error: Option<Obj> = .None
+    let .Some(library) = Metal.library(device, text(GLASS)?, .None, mut error) else { fail Broken { why: reason(error) } }
+    defer Metal.release(library)
+    let .Some(f) = Metal.function(library, text("glass_tiles")?) else { fail Broken { why: "the shader has no glass_tiles" } }
+    defer Metal.release(f)
+    let .Some(glass) = Metal.pipeline(device, f, mut error) else { fail Broken { why: reason(error) } }
+    Gpu { device, queue: Metal.queue(device), glass }
+}
+
+pub fn Gpu.name(g: Gpu) -> str needs { Metal } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    Metal.utf8(Metal.name(g.device)).to_str() ?? "Metal"
+}
+
+fn room(device: Obj, mut s: Store, bytes: u64) -> Obj needs { Metal } fails { Broken } {
+    if s.handle is .Some(h) { if s.room >= bytes { return h } }
+    let want = std.num.max(bytes + bytes / 4, 256)
+    let .Some(b) = Metal.buffer(device, want, 0) else { fail Broken { why: "no room for $want bytes on the GPU" } }
+    if s.handle is .Some(old) { Metal.release(old) }
+    s.handle = .Some(b)
+    s.room = want
+    b
+}
+
+fn Gpu.aim(mut g: Gpu, wide: u64, high: u64) -> Obj needs { Metal } fails { Broken } {
+    if g.target is .Some(t) { if g.wide == wide && g.high == high { return t } }
+    let d = Metal.describe_texture(Metal.texture_class(), 70, wide, high, false)
+    Metal.set_usage(d, 3)
+    Metal.set_storage(d, 0)
+    let .Some(t) = Metal.texture(g.device, d) else { fail Broken { why: "no room for a $wide by $high picture on the GPU" } }
+    if g.target is .Some(old) { Metal.release(old) }
+    g.target = .Some(t)
+    g.wide = wide
+    g.high = high
+    t
+}
+
+/// Draws every tile, waits, and copies the picture back.
+pub fn Gpu.draw(mut g: Gpu, s: liquid.Scene, tiles: [Tile], wide: u64, high: u64) -> liquid.Picture needs { Metal } fails { Broken } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    let target = g.aim(wide, high)?
+    let bt = room(g.device, mut g.tiles, tiles.len() * std.mem.size_of<Tile>())?
+    let bp = room(g.device, mut g.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())?
+    let bf = room(g.device, mut g.fields, s.fields.store.len() * 4)?
+    let bu = room(g.device, mut g.under, s.under.len() * 4)?
+    let _ = Metal.copy_tiles(Metal.contents(bt), tiles, tiles.len() * std.mem.size_of<Tile>())
+    let _ = Metal.copy_panes(Metal.contents(bp), s.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())
+    let _ = Metal.copy_floats(Metal.contents(bf), s.fields.store, s.fields.store.len() * 4)
+    if !s.under.is_empty() { let _ = Metal.copy_floats(Metal.contents(bu), s.under, s.under.len() * 4) }
+    let commands = Metal.commands(g.queue)
+    let e = Metal.encoder(commands)
+    Metal.use_pipeline(e, g.glass)
+    Metal.set_buffer(e, bt, 0, 0)
+    Metal.set_buffer(e, bp, 0, 1)
+    Metal.set_buffer(e, bf, 0, 2)
+    Metal.set_buffer(e, bu, 0, 3)
+    Metal.set_texture(e, target, 0)
+    for i in 0..tiles.len() {
+        let n: [u32; 1] = [i.to_u32()]
+        Metal.set_number(e, n, 4, 4)
+        Metal.dispatch(e, Size { wide: tiles[i].wide.to_u64(), high: tiles[i].high.to_u64() }, Size { wide: 8, high: 8 })
+    }
+    Metal.end(e)
+    Metal.commit(commands)
+    Metal.wait(commands)
+    if Metal.status(commands) == 5 { fail Broken { why: "the GPU could not finish the picture" } }
+    g.seconds = Metal.ended(commands) - Metal.started(commands)
+    let px = Vec.filled<u8>(wide * high * 4, 0)
+    Metal.read(target, mut px, wide * 4, Region { wide, high }, 0)
+    liquid.Picture { wide, high, px }
+}
