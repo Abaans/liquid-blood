@@ -2,9 +2,9 @@
 Package {
     name: "liquid.metal"
     version: "0.1.0"
-    caps: []
+    caps: [.Scheduler]
     deps: [
-        Dep { name: "liquid", caps: [] }
+        Dep { name: "liquid", caps: [.Scheduler] }
         Dep { name: "objc", source: .Blood, allow_ffi: true }
     ]
     ffi: Ffi {

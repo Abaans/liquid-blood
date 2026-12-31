@@ -10,14 +10,14 @@ Run `liquid-blood guide` or read [docs/guide.md](docs/guide.md). It holds the sc
 
 | Folder | Holds | May touch |
 | --- | --- | --- |
-| `glass/` | Outlines, distance fields, the shader, scenes, motion, PNG files, and a renderer for the processor | Nothing outside memory |
+| `glass/` | Outlines, distance fields, the shader, scenes, motion, PNG files, and a renderer for the processor | Threads, and nothing else outside memory |
 | `lower/` | The tool that turns `glass/shade.blood` into Metal | The two files it is given |
 | `metal/` | The GPU: `system` names the calls, `gpu` makes them, `kernel` is written by `lower` | Metal |
 | `cli/` | The `liquid-blood` command and its MCP server | Files, threads, stdio, Metal |
 | `demo/` | The window: `pond` decides, `window` names the calls, `main` runs the loop | The window and Metal |
 | `bench/` | The measurements | Files, threads, Metal |
 
-`glass/` declares no capabilities, and the compiler holds it to that. Keep it so.
+`glass/` may use threads and nothing else, and the compiler holds it to that. Keep it so.
 
 ## One shader
 

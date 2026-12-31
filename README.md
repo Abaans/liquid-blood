@@ -108,7 +108,13 @@ codex mcp add liquid-blood -- liquid-blood mcp
 
 ## In your own Blood program
 
-`glass/` is a package that touches nothing outside memory:
+`glass/` is a package that asks for threads and touches nothing else. Add it to your `package.blood`:
+
+```blood
+Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.0", path: "glass" }, caps: [.Scheduler] }
+```
+
+Then draw:
 
 ```blood
 let plan = liquid.Plan.read(text)?
