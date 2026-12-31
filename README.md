@@ -89,9 +89,19 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Bending.** The round edge of a sheet moves and bends what is behind it. The middle stays straight.
 - **Fusing.** Two sheets that come near grow a neck and become one piece of glass with one edge.
 - **Motion.** Springs, falls and eases, worked out from the time alone, so any moment can be drawn without the ones before it.
+- **Three ways to show it.** The same scene in its own colours, in one colour, or as clear glass.
 - **Small sizes.** Lines thinner than a pixel fade instead of blurring. The icons below still read at 24 pixels.
 
 ![Twenty icons drawn as coloured glass on dark tiles](docs/images/icons.png)
+
+**One switch changes them all.** Their own colours, one colour, or clear glass over whatever is behind:
+
+![Seven icons in three rows over a colourful picture: in their own colours, all in red, and as clear glass](docs/images/tones.png)
+
+```sh
+liquid-blood draw drop.glass --tone "#f2142a" -o red.png
+liquid-blood draw drop.glass --tone clear --behind wall.jpg -o clear.png
+```
 
 The outlines above come from [Hemoglyph](https://github.com/Abaans/hemoglyph).
 
@@ -131,7 +141,7 @@ Chrome's memory is a whole browser with one page open. liquid-rust is faster tha
 `glass/` is a package that asks for threads and touches nothing else. Add it to your `package.blood`:
 
 ```blood
-Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.2", path: "glass" }, caps: [.Scheduler] }
+Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.3", path: "glass" }, caps: [.Scheduler] }
 ```
 
 Then draw:
@@ -144,7 +154,7 @@ plan.pose(mut scene, 1.25, 512)
 let picture = scene.draw(512, 512)
 ```
 
-`make` builds the distance fields once. `pose` is cheap, so it can run for every frame. `scene.behind(picture)`, called before `pose`, puts a picture of your own behind the glass.
+`make` builds the distance fields once. `pose` is cheap, so it can run for every frame. `scene.behind(picture)`, called before `pose`, puts a picture of your own behind the glass. `scene.tone(.Clear, 0)`, called after `pose`, makes all of it clear, and `.One(colour)` makes it one colour.
 
 ## Limits
 

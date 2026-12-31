@@ -41,6 +41,34 @@ test "a mistake exits 1 with its line, and a missing file exits 2" {
     }
 }
 
+test "a tone and a picture behind reach the drawing, and a wrong one exits 2" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.tasks.PoolTasks, liquid.metal.Metal } {
+        let dir = std.r#test.TempDir.with_prefix("liquid")?
+        let at = dir.path().clone()
+        defer { let _ = try dir.close() }
+        let scene = "canvas 24 12\nglass a #2060f0\n circle 12 6 5\n"
+        // Wider than the canvas asks for, so the sides are cut off: only the green middle may show.
+        let px: Vec<u8> = []
+        for i in 0..3000u64 { let x = i % 100
+            px.append_copy([if x < 18 || x > 81 { 255 } else { 0 }, if x < 18 || x > 81 { 0 } else { 200 }, 0, 255]) }
+        std.sys.Fs.write("$at/back.png", liquid.Picture { wide: 100, high: 30, px }.png())?
+        let seen: Vec<image.Image> = []
+        for tone in ["own", "#f2142a", "clear"] {
+            assert(ran(["draw", "-", "--size=48", "--tone=$tone", "--behind=$at/back.png", "--out=$at/a.png"], scene).0 == 0)
+            seen.push(image.decode(std.sys.Fs.read("$at/a.png")?, image.Caps.default())?)
+        }
+        for q in seen { assert(q.pixels[0] < 40 && q.pixels[1] > 150) }
+        let mid: u64 = (12 * 48 + 24) * 4
+        assert(seen[0].pixels[mid + 2] > seen[0].pixels[mid] && seen[1].pixels[mid] > seen[1].pixels[mid + 2])
+        assert(seen[2].pixels[mid + 1] > seen[2].pixels[mid + 2])
+        assert(ran(["film", "-", "--tone=clear", "--size=24", "--fps=5", "--out=$at/f"], FIRST).0 == 0)
+        assert(ran(["draw", "-", "--tone=glassy", "--out=$at/a.png"], scene).0 == 2)
+        assert(ran(["draw", "-", "--behind=$at/none.png", "--out=$at/a.png"], scene).0 == 2)
+        std.sys.write_text("$at/words.png", "not a picture")?
+        assert(ran(["draw", "-", "--behind=$at/words.png", "--out=$at/a.png"], scene).0 == 2)
+    }
+}
+
 test "the guide names every setting" { for (n, _) in liquid.NUMBERS { assert(GUIDE.contains("`$n`")) } }
 
 test "every scene in the guide reads" {

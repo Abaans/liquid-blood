@@ -1,0 +1,93 @@
+/// One switch that makes any scene behave: its own colours, a single colour, or clear glass.
+///
+/// It works on the sheets just before they are drawn, so no scene has to be written with it in mind.
+namespace liquid
+
+pub enum Tone {
+    /// The colours the scene was given.
+    Own
+    /// One colour for all of it. What was lighter than the main sheet stays lighter.
+    One([f32; 3])
+    /// No colour at all. What lies behind shows through.
+    Clear
+}
+
+fn luma(r: f32, g: f32, b: f32) -> f32 { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+
+/// Whether a sheet is the ground the others lie on: it hides everything and has no colour to speak of.
+fn is_ground(p: Pane) -> bool {
+    p.hide > 0.95 && p.body > 0.95 && std.f32.max(p.top_r, std.f32.max(p.top_g, p.top_b)) < 0.1
+}
+
+/// The light of the main colour: that of the sheet with the strongest one.
+fn main_light(panes: [Pane]) -> f32 {
+    let best: f32 = -1.0
+    let light: f32 = 0.2
+    for p in panes {
+        if is_ground(p) { continue }
+        let most = std.f32.max(p.top_r, std.f32.max(p.top_g, p.top_b))
+        let chroma = most - std.f32.min(p.top_r, std.f32.min(p.top_g, p.top_b))
+        if chroma > best + 0.01 {
+            best = chroma
+            light = luma(p.top_r, p.top_g, p.top_b)
+        }
+    }
+    std.f32.max(light, 0.02)
+}
+
+/// 1 for the light of the main sheet, less for what is darker, and up to 2 for white.
+fn against(v: f32, main: f32) -> f32 { if v <= main { v / main } else { 1.0 + (v - main) / std.f32.max(1.0 - main, 0.001) } }
+
+fn shaded(k: f32, v: f32) -> f32 { if k <= 1.0 { v * k } else { v + (1.0 - v) * (k - 1.0) } }
+
+/// Makes the sheets from `first` on follow `tone`.
+pub fn Scene.tone(mut s: Scene, tone: Tone, first: u64) {
+    if tone is .Own { return }
+    let main = main_light(s.panes.view_of()[first..s.panes.len()])
+    for i in first..s.panes.len() {
+        let p = s.panes[i]
+        let ground = is_ground(p)
+        // 1 for the main sheet, more for what is lighter, up to 2 for white.
+        let top = against(luma(p.top_r, p.top_g, p.top_b), main)
+        let low = against(luma(p.low_r, p.low_g, p.low_b), main)
+        match tone {
+            .Own => {}
+            .One(c) => {
+                if ground { continue }
+                p.top_r = shaded(top, c[0])
+                p.top_g = shaded(top, c[1])
+                p.top_b = shaded(top, c[2])
+                p.low_r = shaded(low, c[0])
+                p.low_g = shaded(low, c[1])
+                p.low_b = shaded(low, c[2])
+            }
+            .Clear => {
+                let up = std.f32.max(top - 1.0, 0.0)
+                p.top_r = 1.0
+                p.top_g = 1.0
+                p.top_b = 1.0
+                p.low_r = 0.8
+                p.low_g = 0.8
+                p.low_b = 0.8
+                p.rim_top = std.f32.max(p.rim_top, 1.2)
+                p.rim_side = std.f32.max(p.rim_side, 0.3)
+                p.stain = 0.0
+                if ground {
+                    p.body = 0.03
+                    p.hide = 0.35
+                    p.frost = 1.1
+                    p.bend = 2.4
+                    p.rim_low = 0.8
+                    p.sheen = 0.01
+                    p.line = 0.25
+                    p.shade = 0.25
+                } else {
+                    p.body = 0.24 + 0.6 * up
+                    p.hide = 0.08 + 0.4 * up
+                    p.shade = p.shade * 0.7
+                }
+            }
+        }
+        s.panes[i] = p
+    }
+}

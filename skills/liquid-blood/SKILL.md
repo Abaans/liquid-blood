@@ -44,6 +44,7 @@ When somebody wants glass in something they are building, finish the job there. 
 | Android app | `draw` one PNG for each density |
 | App icon | `draw` at 1024 pixels, with a tile of its own as the first sheet |
 | Video | `film` into a folder of frames |
+| Light, dark or tinted versions | Draw the same scene again with `--tone clear` or `--tone "#rrggbb"`. Do not write a second scene |
 | Any program | Run the command with `--json`, or send the scene on stdin with `-` |
 | Blood program | The `glass` package draws live. See the README |
 

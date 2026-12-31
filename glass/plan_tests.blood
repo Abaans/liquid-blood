@@ -235,3 +235,33 @@ test "a ray skips only sheets that cannot reach it" {
     }
     assert(skipped > 1000)
 }
+
+test "a tone recolours the glass, keeps what is lighter lighter, and leaves the dark ground" {
+    provide { std.tasks.PoolTasks } {
+        let p = Plan.read("glass tile #17171b #0c0c0e body 1 hide 1\n rect 0 0 24 24 5\nglass coin #2060f0\n circle 12 12 7\nglass sign #dfe8ff\n circle 12 12 2\n")?
+        let s = Scene {}
+        p.make(mut s, 96)
+        p.pose(mut s, 0.0, 96)
+        let own = s.draw(96, 96)
+        s.tone(.Own, 0)
+        assert(s.draw(96, 96).px == own.px)
+
+        let red: [f32; 3] = [0.8, 0.02, 0.03]
+        s.tone(.One(red), 0)
+        assert((s.panes[1].top_r - red[0]).abs() < 0.001 && (s.panes[1].top_b - red[2]).abs() < 0.001)
+        assert(s.panes[2].top_g > s.panes[1].top_g + 0.2 && s.panes[0].top_r < 0.1)
+        let one = s.draw(96, 96)
+        assert(px(one, 32, 48, 0) > px(one, 32, 48, 2) + 60 && px(own, 32, 48, 2) > px(own, 32, 48, 0) + 60)
+
+        // Clear glass has no colour of its own, and lets a picture through the tile.
+        p.pose(mut s, 0.0, 96)
+        s.tone(.Clear, 0)
+        let bare = s.draw(96, 96)
+        for y in 0..96u64 { for x in 0..96u64 { assert((px(bare, x, y, 0) - px(bare, x, y, 2)).abs() <= 2) } }
+        s.behind(Picture { wide: 96, high: 96, px: [if i % 4 == 1 { 0 } else { 255 } for i in 0..36864u64] })
+        p.pose(mut s, 0.0, 96)
+        s.tone(.Clear, 0)
+        let seen = s.draw(96, 96)
+        assert(px(seen, 14, 48, 0) > px(seen, 14, 48, 1) + 60)
+    }
+}
