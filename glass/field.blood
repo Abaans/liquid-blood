@@ -237,7 +237,7 @@ fn outer_runs(mut border: Vec<Dot>, runs: [Dot], shapes: [Shape], rows: Rows, f:
 /// Makes a list `n` long, filling the new room with `x`.
 fn stretch<T: std.Copy>(mut v: Vec<T>, n: u64, x: T) {
     if n > v.len() { v.reserve(n - v.len()) }
-    while v.len() < n { v.push(x) }
+    while v.len() < n { v.push(x.clone()) }
 }
 
 /// The square of the distance in cells to the nearest run, where that is less than what is there.
