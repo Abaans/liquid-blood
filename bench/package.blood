@@ -1,7 +1,7 @@
 /// Measures the renderer. `scripts/bench.sh` runs it and writes down the machine.
 Package {
     name: "liquid.bench"
-    version: "0.1.2"
+    version: "0.1.3"
     entry: "liquid.bench.main"
     caps: [.Env, .Fs, .Stdio, .Scheduler, .Clock]
     deps: [

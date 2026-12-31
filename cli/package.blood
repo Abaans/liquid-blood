@@ -1,11 +1,12 @@
 /// The `liquid-blood` command: files, threads and exit codes around the renderer.
 Package {
     name: "liquid.cli"
-    version: "0.1.2"
+    version: "0.1.3"
     entry: "liquid.cli.main"
     caps: [.Env, .Fs, .Stdio, .Scheduler]
     deps: [
         Dep { name: "liquid", caps: [.Scheduler] }
         Dep { name: "liquid.metal", caps: [.Scheduler], allow_ffi: true }
+        Dep { name: "image", source: .Blood }
     ]
 }

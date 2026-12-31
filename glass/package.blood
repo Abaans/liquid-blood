@@ -2,7 +2,7 @@
 /// It asks for threads, to draw rows side by side, and for nothing else.
 Package {
     name: "liquid"
-    version: "0.1.2"
+    version: "0.1.3"
     caps: [.Scheduler]
     deps: []
 }

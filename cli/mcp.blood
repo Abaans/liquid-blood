@@ -17,11 +17,13 @@ struct Tool { pub name: str, pub verb: str, pub about: str, pub reads: bool, pub
 fn tools() -> Vec<Tool> {
     let scene = Slot { name: "scene", kind: "string", about: "The scene's text, as the guide describes it", must: true }
     let size = Slot { name: "size", kind: "integer", about: "Width in pixels, 512 if you leave it out" }
+    let tone = Slot { name: "tone", kind: "string", about: "own keeps the scene's colours, clear takes them away, and #rrggbb makes everything that one colour" }
+    let behind = Slot { name: "behind", kind: "string", about: "The path of a picture to put behind the glass" }
     [
         Tool { name: "glass_guide", verb: "guide", reads: true, about: "The scene language and the workflow. Read it once before you write a scene.", slots: [] }
         Tool { name: "glass_check", verb: "check", reads: true, about: "Read a scene and say what is in it, or what is wrong and on which line.", slots: [scene.clone()] }
-        Tool { name: "glass_draw", verb: "draw", reads: false, about: "Draw one moment of a scene. The picture comes back so you can look at it. Name `out` to keep the file.", slots: [scene.clone(), size.clone(), Slot { name: "time", kind: "number", about: "The moment, in seconds. Without it, the scene at rest" }, Slot { name: "out", kind: "string", about: "Write the PNG here" }] }
-        Tool { name: "glass_film", verb: "film", reads: false, about: "Draw a scene as it moves, as one animated PNG or a folder of frames.", slots: [scene, size, Slot { name: "out", kind: "string", about: "A .png for one animated file, or a folder for numbered frames", must: true }, Slot { name: "fps", kind: "integer", about: "Frames a second, 60 if you leave it out" }, Slot { name: "seconds", kind: "number", about: "How long. Without it, until everything rests" }, Slot { name: "once", kind: "boolean", about: "Play once instead of round and round" }] }
+        Tool { name: "glass_draw", verb: "draw", reads: false, about: "Draw one moment of a scene. The picture comes back so you can look at it. Name `out` to keep the file.", slots: [scene.clone(), size.clone(), tone.clone(), behind.clone(), Slot { name: "time", kind: "number", about: "The moment, in seconds. Without it, the scene at rest" }, Slot { name: "out", kind: "string", about: "Write the PNG here" }] }
+        Tool { name: "glass_film", verb: "film", reads: false, about: "Draw a scene as it moves, as one animated PNG or a folder of frames.", slots: [scene, size, tone, behind, Slot { name: "out", kind: "string", about: "A .png for one animated file, or a folder for numbered frames", must: true }, Slot { name: "fps", kind: "integer", about: "Frames a second, 60 if you leave it out" }, Slot { name: "seconds", kind: "number", about: "How long. Without it, until everything rests" }, Slot { name: "once", kind: "boolean", about: "Play once instead of round and round" }] }
     ]
 }
 

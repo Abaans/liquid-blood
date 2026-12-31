@@ -113,6 +113,23 @@ move SETTING from A to B at SECONDS spring STIFFNESS DAMPING
 
 Every moment is worked out from its time alone, so `--time 1.25` draws the same picture as frame 75 of a film at 60 frames a second.
 
+## Tones
+
+One scene can be shown in three ways. The scene itself does not change:
+
+```sh
+liquid-blood draw drop.glass --tone "#f2142a" -o red.png
+liquid-blood draw drop.glass --tone clear --behind wall.jpg -o clear.png
+```
+
+| Tone | What it does |
+| --- | --- |
+| `own` | Keeps the colours of the scene. This is what you get without `--tone` |
+| `#rrggbb` | Makes all of it that one colour. What was lighter stays lighter, so a sign on a coin still reads. A black tile stays black |
+| `clear` | Takes the colour away. A black tile turns into frosted glass that shows what is behind it |
+
+`--behind FILE` puts a PNG, JPEG or WebP behind the glass, cut to the shape of the canvas. Clear glass needs one to look like glass. Without it the picture is see-through, and what you lay it on is not bent.
+
 ## Commands
 
 | Command | Does |
@@ -120,8 +137,8 @@ Every moment is worked out from its time alone, so `--time 1.25` draws the same 
 | `guide` | Prints this page |
 | `new FILE` | Writes a scene to start from. It never replaces a file |
 | `check SCENE` | Says what is in a scene, or what is wrong and on which line |
-| `draw SCENE` | One PNG. `--size` is its width, `--time` the moment. Without `--time` it draws the scene at rest |
-| `film SCENE` | `--out name.png` writes one animated PNG, `--out folder` writes numbered frames. `--fps`, `--seconds` and `--once` do what they say |
+| `draw SCENE` | One PNG. `--size` is its width, `--time` the moment. Without `--time` it draws the scene at rest. `--tone` and `--behind` are [above](#tones) |
+| `film SCENE` | `--out name.png` writes one animated PNG, `--out folder` writes numbered frames. `--fps`, `--seconds` and `--once` do what they say. `--tone` and `--behind` work here too |
 | `skill install` | Teaches the agents on this computer to use the command |
 | `mcp` | Serves the same work as tools over the Model Context Protocol |
 

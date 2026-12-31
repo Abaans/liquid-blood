@@ -2,7 +2,7 @@
 /// and exits 0 when it did the work, 1 when the scene is wrong, 2 when it could not run.
 namespace liquid.cli
 
-pub const VERSION: str = "0.1.2"
+pub const VERSION: str = "0.1.3"
 
 @derive(cli.Command)
 @cli.Command(name: "liquid-blood", about: "Native liquid glass for humans and agents", after_help: "Start with `liquid-blood guide`. Add --json to any verb for one JSON object on stdout.")
@@ -50,6 +50,10 @@ pub struct DrawOpts {
     size: u64 = 512,
     @cli.Command(value_name: "SECONDS", help: "The moment to draw; without it, the scene at rest")
     time: Option<str>,
+    @cli.Command(value_name: "TONE", help: "own keeps the scene's colours, clear takes them away, and #rrggbb makes everything that one colour")
+    tone: str = "own",
+    @cli.Command(value_name: "FILE", help: "A picture to put behind the glass: PNG, JPEG or WebP")
+    behind: Option<str>,
     @cli.Command(help: "Draw on the processor, even where there is a GPU")
     cpu: bool = false,
     json: bool = false,
@@ -69,6 +73,10 @@ pub struct FilmOpts {
     seconds: Option<str>,
     @cli.Command(help: "Play once instead of round and round")
     once: bool = false,
+    @cli.Command(value_name: "TONE", help: "own keeps the scene's colours, clear takes them away, and #rrggbb makes everything that one colour")
+    tone: str = "own",
+    @cli.Command(value_name: "FILE", help: "A picture to put behind the glass: PNG, JPEG or WebP")
+    behind: Option<str>,
     @cli.Command(help: "Draw on the processor, even where there is a GPU")
     cpu: bool = false,
     json: bool = false,
@@ -166,6 +174,27 @@ fn seconds(text: str) -> f64 fails { Stopped } {
     v
 }
 
+fn tone_of(text: str) -> liquid.Tone fails { Stopped } {
+    match text {
+        "own" => .Own
+        "clear" => .Clear
+        _ => .One(liquid.color(text) catch { _ => fail Stopped { why: "`$text` is not a tone; write own, clear or a colour like #f2142a" } })
+    }
+}
+
+/// A picture from a file, cut to the shape of the canvas around its middle.
+fn backdrop(path: str, p: liquid.Plan) -> liquid.Picture needs { std.sys.Fs } fails { Stopped } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail Stopped { why: "`$path` could not be read" } }
+    let q = image.decode(bytes, image.Caps.default()) catch { _ => fail Stopped { why: "`$path` is not a picture this command can read; use PNG, JPEG or WebP" } }
+    let (w, h) = (q.w.to_u64(), q.h.to_u64())
+    let wide = std.num.clamp((h.to_f64() * p.wide / p.high).round().to_u64(), 1, w)
+    let high = std.num.clamp((wide.to_f64() * p.high / p.wide).round().to_u64(), 1, h)
+    let (left, top) = ((w - wide) / 2, (h - high) / 2)
+    let px: Vec<u8> = []
+    for y in 0..high { px.append_copy(q.pixels.slice(((top + y) * w + left) * 4, ((top + y) * w + left + wide) * 4)) }
+    liquid.Picture { wide, high, px }
+}
+
 /// The picture's size in pixels: the width asked for, and the height that goes with it.
 fn extent(p: liquid.Plan, wide: u64) -> (u64, u64) fails { Stopped } {
     if wide < 1 || wide > 8192 { fail Stopped { why: "a picture is 1 to 8192 pixels wide" } }
@@ -187,8 +216,11 @@ fn draw(o: DrawOpts) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.
     let (wide, high) = extent(p, o.size)?
     let at = if o.time is .Some(t) { seconds(t)? } else { p.lasts() }
     let s = liquid.Scene {}
+    let tone = tone_of(o.tone)?
     p.make(mut s, std.num.max(wide, high))
+    if o.behind is .Some(file) { s.behind(backdrop(file, p)?) }
     p.pose(mut s, at, wide)
+    s.tone(tone, 0)
     let by = Drawer.open(o.cpu)
     let q = by.draw(s, wide, high)?
     write(o.out, q.png())?
@@ -207,11 +239,14 @@ fn film(o: FilmOpts) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.
     if one && n * wide * high > 750000000 { fail Stopped { why: "$n frames of $wide by $high are too many for one file; name a folder with --out instead" } }
     if !one { std.sys.Fs.make_dir_all(o.out) catch { std.sys.IoError { .. } => fail Stopped { why: "`${o.out}` could not be made" } } }
     let s = liquid.Scene {}
+    let tone = tone_of(o.tone)?
     p.make(mut s, std.num.max(wide, high))
+    if o.behind is .Some(file) { s.behind(backdrop(file, p)?) }
     let by = Drawer.open(o.cpu)
     let kept: Vec<liquid.Picture> = []
     for i in 0..n {
         p.pose(mut s, i.to_f64() / o.fps.to_f64(), wide)
+        s.tone(tone, 0)
         let q = by.draw(s, wide, high)?
         if one { kept.push(q) } else { write("${o.out}/${numbered(i)}.png", q.png())? }
     }
