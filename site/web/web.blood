@@ -1,0 +1,163 @@
+/// What the page may call. Every worker holds a stage of its own and draws some of the rows, so the page uses all cores
+/// and never waits. Text goes back in two steps: a call says how long it is, and `glass_said` copies it out.
+namespace liquid.web
+
+pub struct Stage {
+    plan: liquid.Plan = liquid.Plan {}
+    scene: liquid.Scene = liquid.Scene {}
+    tone: liquid.Tone = .Own
+    said: str = ""
+    /// The part of the canvas the picture shows. 0 for `unit` shows all of it.
+    x: f64 = 0.0
+    y: f64 = 0.0
+    unit: f64 = 0.0
+    pool: Pool = Pool {}
+}
+
+@export("glass_new")
+pub fn glass_new() -> u64 {
+    match std.hot.try_box_new(Stage {}) {
+        .Ok(h) => h
+        .Err(_) => 0
+    }
+}
+
+/// Copies the last answer out, as much of it as fits.
+@export("glass_said")
+pub fn glass_said(stage: u64, mut out: [u8]) {
+    let s = std.hot.box_take<Stage>(stage)
+    let all = std.bytes.of_str(s.said)
+    for i in 0..std.num.min(all.len(), out.len()) { out[i] = all[i] }
+    std.hot.box_put(stage, move s)
+}
+
+/// Reads a scene for a picture `size` pixels long. 0 when it is fine; or else how long the answer is that says why not,
+/// and the scene from before stays.
+@export("glass_read")
+pub fn glass_read(stage: u64, text: [u8], size: u32) -> u32 {
+    let s = std.hot.box_take<Stage>(stage)
+    s.said = try {
+        let plan = liquid.Plan.read(std.text.from_utf8_lossy(text))?
+        s.plan = plan
+        s.plan.make(mut s.scene, size.to_u64())
+        ""
+    } catch { liquid.Wrong { line, why } => "Line $line: $why" }
+    let long = s.said.len().to_u32()
+    std.hot.box_put(stage, move s)
+    long
+}
+
+/// How long the scene moves, in seconds.
+@export("glass_lasts")
+pub fn glass_lasts(stage: u64) -> f64 {
+    let s = std.hot.box_take<Stage>(stage)
+    let t = s.plan.lasts()
+    std.hot.box_put(stage, move s)
+    t
+}
+
+/// Canvas width over height.
+@export("glass_shape")
+pub fn glass_shape(stage: u64) -> f64 {
+    let s = std.hot.box_take<Stage>(stage)
+    let k = s.plan.wide / s.plan.high
+    std.hot.box_put(stage, move s)
+    k
+}
+
+/// Moves a sheet from where it was written.
+@export("glass_put")
+pub fn glass_put(stage: u64, sheet: u32, x: f64, y: f64, grow: f64) {
+    let s = std.hot.box_take<Stage>(stage)
+    let i = sheet.to_u64()
+    if i < s.plan.sheets.len() {
+        s.plan.sheets[i].x = x
+        s.plan.sheets[i].y = y
+        s.plan.sheets[i].scale = grow
+    }
+    std.hot.box_put(stage, move s)
+}
+
+/// 0 for its own colours, 1 for the one colour given, 2 for clear glass.
+@export("glass_tone")
+pub fn glass_tone(stage: u64, kind: u32, r: f32, g: f32, b: f32) {
+    let s = std.hot.box_take<Stage>(stage)
+    s.tone = match kind { 1 => .One([liquid.from_screen(r), liquid.from_screen(g), liquid.from_screen(b)]), 2 => .Clear, _ => .Own }
+    std.hot.box_put(stage, move s)
+}
+
+/// Puts a picture behind the glass.
+@export("glass_behind")
+pub fn glass_behind(stage: u64, px: [u8], wide: u32, high: u32) {
+    let s = std.hot.box_take<Stage>(stage)
+    provide { std.tasks.PoolTasks } { s.scene.behind(liquid.Picture { wide: wide.to_u64(), high: high.to_u64(), px: px.to_vec() }) }
+    std.hot.box_put(stage, move s)
+}
+
+@export("glass_view")
+pub fn glass_view(stage: u64, x: f64, y: f64, unit: f64) {
+    let s = std.hot.box_take<Stage>(stage)
+    s.x = x
+    s.y = y
+    s.unit = unit
+    std.hot.box_put(stage, move s)
+}
+
+/// Puts everything where it is at `time`, in a picture `wide` pixels across.
+@export("glass_pose")
+pub fn glass_pose(stage: u64, time: f64, wide: u32) {
+    let s = std.hot.box_take<Stage>(stage)
+    s.plan.pose(mut s.scene, time, wide.to_u64())
+    s.scene.tone(s.tone, 0)
+    if s.unit > 0.0 {
+        s.scene.view.unit = s.unit.to_f32()
+        s.scene.view.x = s.x.to_f32()
+        s.scene.view.y = s.y.to_f32()
+    }
+    std.hot.box_put(stage, move s)
+}
+
+/// Draws rows from `y` on, as many as fit in `out`.
+@export("glass_rows")
+pub fn glass_rows(stage: u64, mut out: [u8], wide: u32, y: u32) {
+    let s = std.hot.box_take<Stage>(stage)
+    let w = wide.to_u64() * 4
+    for i in 0..(if w == 0 { 0 } else { out.len() / w }) { s.scene.row(y.to_u64() + i, mut out[i * w..(i + 1) * w]) }
+    std.hot.box_put(stage, move s)
+}
+
+/// Fills the canvas with drops, for a picture `size` pixels long. Says how many there are.
+@export("glass_pool")
+pub fn glass_pool(stage: u64, wide: f64, high: f64, size: u32) -> u32 {
+    let s = std.hot.box_take<Stage>(stage)
+    s.pool = Pool.new(wide, high)
+    try {
+        s.plan = liquid.Plan.read(s.pool.text())?
+        s.plan.make(mut s.scene, size.to_u64())
+    } catch { liquid.Wrong { .. } => {} }
+    let n = s.pool.beads.len().to_u32()
+    std.hot.box_put(stage, move s)
+    n
+}
+
+/// Moves the drops on. `near` is 1 while a pointer is over them.
+@export("glass_flow")
+pub fn glass_flow(stage: u64, dt: f64, x: f64, y: f64, near: u32) {
+    let s = std.hot.box_take<Stage>(stage)
+    s.pool.mouse = if near == 1 { .Some((x, y)) } else { .None }
+    s.pool.step(dt)
+    std.hot.box_put(stage, move s)
+}
+
+/// Where a drop is: 0 for across, 1 for down, 2 for its size.
+@export("glass_bead")
+pub fn glass_bead(stage: u64, bead: u32, what: u32) -> f64 {
+    let s = std.hot.box_take<Stage>(stage)
+    let i = bead.to_u64()
+    let v = if i >= s.pool.beads.len() { 0.0 } else {
+        let b = s.pool.beads[i]
+        match what { 0 => b.x, 1 => b.y, _ => b.size }
+    }
+    std.hot.box_put(stage, move s)
+    v
+}

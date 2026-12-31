@@ -3,7 +3,8 @@
 <p align="center"><img src="docs/images/hero.png" alt="The words liquid blood in dark red glass, with heavy feet, sagging bowls and one drip from the q"></p>
 
 <p align="center">
-  <a href="#install"><b>Install</b></a> ·
+  <a href="https://liquidblood.abaans.dev/"><b>Try it in your browser</b></a> ·
+  <a href="#install">Install</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/benchmark.md">Benchmark</a> ·
   <a href="skills/liquid-blood/SKILL.md">Agent skill</a> ·
@@ -103,7 +104,7 @@ liquid-blood draw drop.glass --tone "#f2142a" -o red.png
 liquid-blood draw drop.glass --tone clear --behind wall.jpg -o clear.png
 ```
 
-The outlines above come from [Hemoglyph](https://github.com/Abaans/hemoglyph).
+The outlines above come from [Hemoglyph](https://hemoglyph.abaans.dev/).
 
 ## How it works
 

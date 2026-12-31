@@ -1,0 +1,8 @@
+/// The glass on the page, as a WebAssembly module. Its symbols are the calls the page makes; it uses no unsafe code.
+Package {
+    name: "liquid.web"
+    version: "0.1.3"
+    caps: [.Scheduler]
+    ffi: Ffi { symbols: ["glass_pool", "glass_flow", "glass_bead", "glass_lasts", "glass_shape", "glass_new", "glass_said", "glass_read", "glass_put", "glass_tone", "glass_behind", "glass_view", "glass_pose", "glass_rows"] }
+    deps: [Dep { name: "liquid", caps: [.Scheduler] }]
+}

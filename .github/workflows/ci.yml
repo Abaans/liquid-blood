@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
-      - run: for p in glass lower cli; do blood check "$p"; done
-      - run: for p in glass lower cli; do blood test "$p" --all-reaching; done
+      - run: for p in glass lower cli site site/web; do blood check "$p"; done
+      - run: for p in glass lower cli site/web; do blood test "$p" --all-reaching; done
       - run: scripts/shader.sh --check && scripts/texts.sh --check
       - run: blood build liquid.cli.main --opt 1 --lto thin -o build/liquid-blood
       - run: scripts/pack.sh build/liquid-blood linux-x86_64

@@ -1,0 +1,110 @@
+/// Every word on the page.
+namespace liquid.site
+
+pub const HOME: str = "https://liquidblood.abaans.dev/"
+pub const REPO: str = "https://github.com/Abaans/liquid-blood"
+pub const TITLE: str = "Liquid Blood: open source liquid glass for humans and AI agents"
+pub const ABOUT: str = "Describe liquid glass in a few lines of text and get PNG, animation or video. A free, open source renderer written in Blood, with an agent skill and an MCP server."
+pub const INSTALL: str = "curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh"
+pub const SETUP: str = "Set up Liquid Blood for me, the open source liquid glass renderer. Run: curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh. That installs the command and the agent skill. Then add an MCP server named liquid-blood that runs: ~/.local/bin/liquid-blood mcp. Then read the liquid-blood skill, draw me a drop of red glass and show it to me."
+
+pub struct Ask {
+    pub q: str
+    pub a: str
+}
+
+pub fn asks() -> Vec<Ask> {
+    [
+        Ask { q: "What is Liquid Blood?", a: "A free, open source renderer for liquid glass. You describe sheets of glass in a short text scene, and it draws them so that they overlap, fuse, bend what is behind them and move. It is a command line tool, an agent skill, an MCP server and a package for the Blood programming language." },
+        Ask { q: "How do I add liquid glass to my website?", a: "Draw a scene as a PNG, or film it as an animated PNG, and use it in a plain img tag. The background can be see-through. Or ask your AI agent: /liquid-blood make our logo glass and put it on the website." },
+        Ask { q: "Does it work with Claude Code, Codex and Cursor?", a: "Yes. The installer adds a skill for Claude Code, Codex, Cursor, Gemini CLI and others. The command liquid-blood mcp serves the same work as MCP tools and hands each picture straight to the model." },
+        Ask { q: "Which systems does it run on?", a: "The command runs on macOS on Apple silicon, where it draws on the GPU, and on Linux on x86-64, where it draws on the processor. There is no Windows version yet. This page runs in any current browser." },
+        Ask { q: "Can it put glass over other windows on my screen?", a: "No. It bends what is in the scene, or a picture you put behind it. It does not bend other windows." },
+        Ask { q: "Is it made by Apple?", a: "No. Liquid Blood is an independent project and is not connected with Apple." },
+    ]
+}
+
+/// The page. Words in double braces are filled in by the generator.
+pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a href="https://github.com/Abaans/liquid-blood/blob/main/docs/guide.md">Guide</a><a href="https://hemoglyph.abaans.dev/">Hemoglyph</a><a class="star" href="{{repo}}">Star on GitHub</a></header>
+<main>
+<div id="top">
+<canvas id="pond" aria-hidden="true"></canvas>
+<h1 data-ink>Liquid glass you can write</h1>
+<p class="lead" data-ink>A few lines of text become glass that flows, fuses and bends what is behind it. Free and open source, for humans and AI agents.</p>
+<div class="acts">{{give}}<a class="act dim" href="#write">Write some glass</a></div>
+</div>
+
+<section id="write">
+<h2>These lines are the whole picture</h2>
+<p>Change a number and look. The renderer runs here in your browser, on your processor, with no WebGL. Your agent writes the same lines.</p>
+<div class="desk">
+<textarea id="scene" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Glass scene" aria-describedby="verdict">{{drop}}</textarea>
+<div class="glass"><canvas id="play" width="1000" height="1000" role="img" aria-label="The scene, drawn as glass"></canvas></div>
+</div>
+<div class="under">
+<div class="set" role="group" aria-label="Scene"><button data-scene="drop" aria-pressed="true">Drop</button><button data-scene="two" aria-pressed="false">Two drops</button><button data-scene="mark" aria-pressed="false">Our logo</button><button data-scene="name" aria-pressed="false">Our name</button></div>
+<div class="set" role="group" aria-label="Colour"><button data-tone="0" aria-pressed="true">Its own colours</button><button data-tone="1" aria-pressed="false">One colour</button><button data-tone="2" aria-pressed="false">Clear</button></div>
+</div>
+<p id="verdict" role="status"></p>
+{{scenes}}
+</section>
+
+<section id="numbers">
+<h2>Easy on your computer</h2>
+<p>The same moving glass at 60 frames a second on a phone screen of 1206 by 2622 pixels, on a MacBook Pro with an M5 Pro.</p>
+<table>
+<thead><tr><th></th><th scope="col">Processor time a frame</th><th scope="col">Memory</th></tr></thead>
+<tbody><tr class="us"><th scope="row">Liquid Blood</th><td>0.20 ms</td><td>153 MB</td></tr><tr><th scope="row">liquid-rust 0.2.6</th><td>1.69 ms</td><td>293 MB</td></tr><tr><th scope="row">Chrome 159</th><td>4.41 ms</td><td>648 MB</td></tr></tbody>
+</table>
+<p class="small">GPU time is about even for all three. Chrome's memory is a whole browser with one page open. <span style="white-space:nowrap">liquid-rust</span> is faster when the picture behind the glass changes with every frame. <a href="{{repo}}/blob/main/docs/benchmark.md">The benchmark</a> has the method and the limits.</p>
+</section>
+
+<section id="use">
+<h2>Put it on anything</h2>
+<p>One switch turns any scene into one colour, or into clear glass over a picture of yours.</p>
+<figure><img src="/tones.png" width="1596" height="684" loading="lazy" alt="Seven icons in three rows over a colourful picture: in their own colours, all in red, and as clear glass"></figure>
+<ul class="where">
+<li><h3>Websites</h3><p>A PNG or an animated PNG in a plain image tag, with a see-through background.</p></li>
+<li><h3>Apps and app icons</h3><p>Every size drawn from the same scene, up to 1024 pixels and beyond.</p></li>
+<li><h3>Video</h3><p>A folder of frames for your editor.</p></li>
+</ul>
+</section>
+
+<section id="install">
+<h2>Give it to your agent</h2>
+<p>Paste this into Claude Code, Codex, Cursor or Gemini CLI. It sets up the command, the skill and MCP.</p>
+<div style="margin-top:36px">{{setup}}</div>
+<p class="small">Then ask for something:</p>
+{{ask}}
+<p class="small">Or install it yourself. It runs on macOS on Apple silicon and on Linux.</p>
+{{install}}
+<div class="two" id="safe">
+<div><h3>What it puts on your computer</h3><ul><li><code>~/.local/bin/liquid-blood</code>, the command</li><li><code>~/.claude/skills/liquid-blood</code> and <code>~/.agents/skills/liquid-blood</code>, a text file for your agents</li></ul><p>The installer checks the download against its checksum and never asks for your password. <a href="{{repo}}/blob/main/install.sh">Read it first</a>.</p></div>
+<div><h3>What it knows about you</h3><p>Nothing. The command makes no network requests. This page has no cookies and no trackers, and what you write here stays in your browser. GitHub hosts the page and sees your address, as any web host does. Found a security problem? <a href="{{repo}}/security/advisories/new">Tell us in private</a>.</p></div>
+</div>
+<p class="small">To remove all of it:</p>
+{{remove}}
+</section>
+
+<section id="questions">
+<h2>Questions</h2>
+{{faq}}
+</section>
+</main>
+<footer><div class="me"><p>Made by Mohamed Abaan<small>Also made <a href="https://hemoglyph.abaans.dev/">Hemoglyph</a>, 10,431 animated icons</small></p><a rel="me" href="https://x.com/mohamed_abaan"><small>X</small>@mohamed_abaan</a><a rel="me" href="https://www.instagram.com/mohamed_abaan/"><small>Instagram</small>@mohamed_abaan</a><a rel="me" href="https://www.linkedin.com/in/mohamed-abaan/"><small>LinkedIn</small>mohamed-abaan</a><a rel="me" href="https://www.behance.net/mohamedabaan"><small>Behance</small>mohamedabaan</a><a rel="me" href="https://github.com/Abaans"><small>GitHub</small>Abaans</a></div>
+<div class="end"><span>MIT licensed. Not connected with Apple.</span><a href="#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a><a href="{{repo}}/blob/main/docs/benchmark.md">Benchmark</a><a href="https://blood-lang.org">Blood</a></div></footer>
+"##
+
+pub const TWO: str = """
+// Two sheets that come near grow a neck and become one piece.
+canvas 24 24
+back #17171b #08080a
+
+glass left #f2142a bevel 2.4 bend 2 hide 0.35 fuse 3
+  circle 9 12 4.2
+  move x from -3.4 to 0.6 at 0.2 spring 60 7
+
+glass right #ff8a1e #7a2a00 bevel 2.4 bend 2 hide 0.35
+  circle 15.5 12 4.2
+  move x from 3.4 to -0.6 at 0.2 spring 60 7
+"""
