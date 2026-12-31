@@ -47,11 +47,11 @@ Each frame is waited for before the next begins, with the sheet moving.
 | | Picture behind stays | Picture behind changes every frame |
 | --- | --- | --- |
 | **Liquid Blood** | **0.88 ms** | 2.97 ms |
-| liquid-rust 0.2.6 | 1.11 ms | **1.36 ms** |
+| liquid-rust 0.2.6 | 1.11 ms | **1.35 ms** |
 
 **liquid-rust is faster when the picture behind changes with every frame**, over video for example. Liquid Blood makes the smaller sizes of that picture on the processor and copies them over. liquid-rust does it on the GPU, and here its picture is already there.
 
-We changed liquid-rust's own benchmark in two ways: it also waits for every frame and prints the median, and it can hold itself to 60 frames a second. Its renderer is untouched. Its own way of counting, which queues frames without waiting, gave 1.59 to 1.67 ms and 3.02 to 3.17 ms.
+We changed liquid-rust's own benchmark in two ways: it also waits for every frame and prints the median, and it can hold itself to 60 frames a second. Its renderer is untouched. Its own way of counting, which queues frames without waiting, gave 1.49 to 1.67 ms and 2.73 to 3.17 ms.
 
 ## 10,431 icons
 
