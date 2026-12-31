@@ -40,7 +40,7 @@ priv fn faq() -> str {
 priv fn data() -> str {
     let qs = std.text.join(["{\"@type\":\"Question\",\"name\":${std.json.encode(x.q)},\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":${std.json.encode(x.a)}}}" for x in asks()], ",")
     let app = "{\"@type\":\"SoftwareApplication\",\"name\":\"Liquid Blood\",\"url\":\"$HOME\",\"description\":${std.json.encode(ABOUT)},\"applicationCategory\":\"DesignApplication\",\"operatingSystem\":\"macOS, Linux\",\"softwareVersion\":\"0.1.3\",\"license\":\"https://opensource.org/license/mit\",\"image\":\"${HOME}social.jpg\",\"offers\":{\"@type\":\"Offer\",\"price\":\"0\",\"priceCurrency\":\"USD\"},\"author\":{\"@type\":\"Person\",\"name\":\"Mohamed Abaan\",\"sameAs\":[\"https://x.com/mohamed_abaan\",\"https://www.linkedin.com/in/mohamed-abaan/\",\"https://github.com/Abaans\"]},\"sameAs\":\"$REPO\"}"
-    let movie = "{\"@type\":\"VideoObject\",\"name\":\"Bend: the Liquid Blood film\",\"description\":\"A ray of light meets a drop of liquid glass. Then the same glass bends a letter, an icon, a screen and a whole world.\",\"thumbnailUrl\":\"${HOME}cover.webp\",\"contentUrl\":\"${HOME}film.mp4\",\"uploadDate\":\"2027-01-01T00:00:00Z\",\"duration\":\"PT1M33S\"}"
+    let movie = "{\"@type\":\"VideoObject\",\"name\":\"Bend: the Liquid Blood film\",\"description\":\"A ray of light meets a drop of liquid glass. Then the same glass bends a letter, an icon, a screen and a whole world.\",\"thumbnailUrl\":\"${HOME}cover.webp\",\"contentUrl\":\"${HOME}film.mp4\",\"uploadDate\":\"2027-01-01T00:00:00Z\",\"duration\":\"PT1M58S\"}"
     "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[${"$app,$movie,{\"@type\":\"FAQPage\",\"mainEntity\":[$qs]}".replace("</", "<\\/")}]}</script>"
 }
 
