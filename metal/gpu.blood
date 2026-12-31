@@ -28,6 +28,8 @@ pub struct Gpu {
     high: u64 = 0
     /// Which fields the GPU holds.
     made: u64 = 0
+    /// Which picture behind the glass it holds.
+    behind: u64 = 0
     /// GPU time of the last draw, in seconds.
     pub seconds: f64 = 0.0
 }
@@ -90,7 +92,6 @@ fn Gpu.aim(mut g: Gpu, wide: u64, high: u64) -> Obj needs { Metal } fails { Brok
 fn Gpu.ask(mut g: Gpu, s: liquid.Scene, tiles: [Tile], target: Obj) -> Obj needs { Metal } fails { Broken } {
     let bt = room(g.device, mut g.tiles, tiles.len() * std.mem.size_of<Tile>())?
     let bp = room(g.device, mut g.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())?
-    let bu = room(g.device, mut g.under, s.under.len() * 4)?
     let _ = Metal.copy_tiles(Metal.contents(bt), tiles, tiles.len() * std.mem.size_of<Tile>())
     let _ = Metal.copy_panes(Metal.contents(bp), s.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())
     // Fields change only when shapes do. Frames of one scene read what the first of them copied.
@@ -100,7 +101,13 @@ fn Gpu.ask(mut g: Gpu, s: liquid.Scene, tiles: [Tile], target: Obj) -> Obj needs
         let _ = Metal.copy_floats(Metal.contents(bf), s.fields.store, s.fields.store.len() * 4)
         g.made = s.fields.made
     }
-    if !s.under.is_empty() { let _ = Metal.copy_floats(Metal.contents(bu), s.under, s.under.len() * 4) }
+    // So does the picture behind, and it is by far the largest of the four.
+    let held = g.under.room
+    let bu = room(g.device, mut g.under, s.under.store.len() * 4)?
+    if g.under.room != held || g.behind != s.under.made {
+        if !s.under.store.is_empty() { let _ = Metal.copy_words(Metal.contents(bu), s.under.store, s.under.store.len() * 4) }
+        g.behind = s.under.made
+    }
     let commands = Metal.commands(g.queue)
     let e = Metal.encoder(commands)
     Metal.use_pipeline(e, g.glass)

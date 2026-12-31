@@ -1,0 +1,26 @@
+// The showcase scene of liquid-rust 0.2.6, laid out again: 402 by 874 points, ten points to a unit.
+canvas 40.2 87.4
+
+glass panel #ffffff #ffffff body 0.62 hide 0.66 bevel 1.4 bend 0.9 frost 1.6 rim 0.09 line 0.3 shade 0.1 soft 1.4
+  rect 4 52 32.2 20 3.4
+
+glass sheet #ffffff #ffffff body 0.62 hide 0.66 bevel 1.4 bend 0.9 frost 1.6 rim 0.09 line 0.3 shade 0.1 soft 1.4
+  rect 15 60 20 16 2.8
+  move y from 0 to -13 at 0 spring 158 20
+  move y from -13 to 0 at 0.5 spring 158 20
+
+glass big #ffffff #ffffff body 0.06 hide 0.1 bevel 2.4 bend 1.4 frost 0.45 rim 0.09 line 0.3 shade 0.1 fuse 3
+  circle 12 36 6
+
+glass small #ffffff #ffffff body 0.06 hide 0.1 bevel 2.4 bend 1.4 frost 0.45 rim 0.09 line 0.3 shade 0.1
+  circle 23.5 37.5 4.5
+
+glass one #ffffff #ffffff body 0.5 hide 0.52 bevel 1.2 bend 0.8 frost 1 rim 0.09 line 0.3 shade 0.1 fuse 1.8
+  circle 6.9 14.9 2.9
+glass two #ffffff #ffffff body 0.5 hide 0.52 bevel 1.2 bend 0.8 frost 1 rim 0.09 line 0.3 shade 0.1 fuse 1.8
+  circle 13.5 14.9 2.9
+glass three #ffffff #ffffff body 0.5 hide 0.52 bevel 1.2 bend 0.8 frost 1 rim 0.09 line 0.3 shade 0.1
+  circle 20.1 14.9 2.9
+
+glass act #3d9dff #2f8dff body 0.85 hide 0.9 bevel 1.2 bend 0.8 frost 1 rim 0.09 line 0.3 shade 0.1
+  rect 25 12 11 5.8 2.9

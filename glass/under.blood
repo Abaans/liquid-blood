@@ -1,0 +1,66 @@
+/// The picture behind the glass, kept at every half size, so that frosted glass reads one blurred pixel and not hundreds.
+namespace liquid
+
+/// Four bytes for each pixel of every step, one step after the other. The shader knows the layout.
+pub struct Under {
+    pub store: Vec<u32> = []
+    pub wide: u32 = 0
+    pub high: u32 = 0
+    pub steps: u32 = 0
+    /// Goes up with every change, so whoever keeps a copy knows when it is old.
+    pub made: u64 = 0
+}
+
+fn kept(r: f32, g: f32, b: f32) -> u32 {
+    (r.sqrt() * 2047.0 + 0.5).to_u32() + (g.sqrt() * 2047.0 + 0.5).to_u32() * 2048 + (b.sqrt() * 1023.0 + 0.5).to_u32() * 4194304
+}
+
+/// Puts a picture behind the glass, as wide as the canvas. Its see-through parts turn black. Call it again when the
+/// picture changes; `Plan.pose` then lays the glass over it.
+pub fn Scene.behind(mut s: Scene, p: Picture) needs { std.tasks.Tasks } {
+    s.under.store.clear()
+    s.under.made += 1
+    s.under.steps = 0
+    s.under.wide = p.wide.to_u32()
+    s.under.high = p.high.to_u32()
+    if p.wide == 0 || p.high == 0 { return }
+    let lights = [from_screen(i.to_f32() / 255.0) for i in 0..256u64]
+    let step = Vec.filled<u32>(p.wide * p.high, 0)
+    std.tasks.par_for_chunks_mut(mut step, p.wide) { y, mut row =>
+        for x in 0..row.len() {
+            let i = (y * p.wide + x) * 4
+            let a = p.px[i + 3].to_f32() / 255.0
+            row[x] = kept(lights[p.px[i].to_u64()] * a, lights[p.px[i + 1].to_u64()] * a, lights[p.px[i + 2].to_u64()] * a)
+        }
+    }
+    let w = p.wide
+    let h = p.high
+    s.under.store.append_copy(step)
+    s.under.steps = 1
+    while w > 1 || h > 1 {
+        let nw = (w + 1) / 2
+        let nh = (h + 1) / 2
+        let next = Vec.filled<u32>(nw * nh, 0)
+        std.tasks.par_for_chunks_mut(mut next, nw) { y, mut row =>
+            let top = y * 2 * w
+            let low = std.num.min(y * 2 + 1, h - 1) * w
+            for x in 0..row.len() {
+                let l = x * 2
+                let r = std.num.min(l + 1, w - 1)
+                let sum = (texel(step, (top + l).to_u32()) + texel(step, (top + r).to_u32()) + texel(step, (low + l).to_u32()) + texel(step, (low + r).to_u32())) * even(0.25)
+                row[x] = kept(lane(sum, 0), lane(sum, 1), lane(sum, 2))
+            }
+        }
+        s.under.store.append_copy(next)
+        s.under.steps += 1
+        step = next
+        w = nw
+        h = nh
+    }
+}
+
+/// Takes the picture away again.
+pub fn Scene.clear_behind(mut s: Scene) {
+    let made = s.under.made + 1
+    s.under = Under { made }
+}

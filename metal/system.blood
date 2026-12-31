@@ -42,6 +42,7 @@ pub extern service Metal {
     @objc("newBufferWithLength:options:") fn buffer(device: Obj, bytes: u64, options: u64) -> Option<Obj>
     @objc("contents") fn contents(buffer: Obj) -> Obj
     fn copy_floats(to: Obj, @ptr from: [f32], bytes: u64) -> Obj = "memcpy"
+    fn copy_words(to: Obj, @ptr from: [u32], bytes: u64) -> Obj = "memcpy"
     fn copy_panes(to: Obj, @ptr from: [liquid.Pane], bytes: u64) -> Obj = "memcpy"
     fn copy_tiles(to: Obj, @ptr from: [Tile], bytes: u64) -> Obj = "memcpy"
     @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:")

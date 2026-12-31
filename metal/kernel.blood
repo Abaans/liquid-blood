@@ -88,13 +88,14 @@ struct Ray {
 };
 constant float REACH = 3.0f;
 static Edge edge_at(Pane p, device const float * fields, float x, float y);
-static float4 back_light(View view, device const float * under, float x, float y, float wide);
-static float4 under_step(View view, device const float * under, float x, float y, uint step);
-static float4 texel(device const float * under, uint at);
+static float4 back_light(View view, device const uint * under, float x, float y, float wide);
+static float4 under_step(View view, device const uint * under, float x, float y, uint step);
+static float4 texel(device const uint * under, uint at);
+static float least_far(Pane p, float x, float y);
 static float joined_share(float a, float b, float k);
 static float joined_far(float a, float b, float k);
 static float covered(float far, float half_);
-static float4 glass_pixel(View view, device const Pane * panes, device const float * fields, device const float * under, float px, float py);
+static float4 glass_pixel(View view, device const Pane * panes, device const float * fields, device const uint * under, float px, float py);
 static Pane mix_panes(Pane a, Pane b, float t);
 static Ray through_sheet(Ray ray, Pane p, Edge e, float below);
 static Edge edge_at(Pane p, device const float * fields, float x, float y) {
@@ -144,48 +145,63 @@ static Edge edge_at(Pane p, device const float * fields, float x, float y) {
     auto scale = within((1.0f / len), p.squeeze, p.scale);
     return Edge{((((((b0 * h0) + (b1 * h1)) + (b2 * h2)) + out) * scale) - p.grow), (gx / len), (gy / len)};
 }
-static float4 back_light(View view, device const float * under, float x, float y, float wide) {
+static float4 back_light(View view, device const uint * under, float x, float y, float wide) {
     auto t = within((y / view.height), 0.0f, 1.0f);
     auto plain = light(mix(view.back_top_r, view.back_low_r, t), mix(view.back_top_g, view.back_low_g, t), mix(view.back_top_b, view.back_low_b, t), 1.0f);
     if (view.under_wide == 0) {
         return (plain * even(view.back));
     }
-    auto level = within(log2((most(((wide * view.under_scale) * 2.0f), 1.0f))), 0.0f, (float(view.under_steps) - 1.0f));
+    auto level = within(log2((most(((wide * view.under_scale) / 0.75f), 1.0f))), 0.0f, (float(view.under_steps) - 1.0f));
     auto step = uint(floor(level));
     auto near = under_step(view, under, x, y, step);
-    if ((step + 1) >= view.under_steps) {
+    auto part = (level - floor(level));
+    if (part < 0.004f) {
         return near;
     }
-    return blend(near, under_step(view, under, x, y, (step + 1)), (level - floor(level)));
+    return blend(near, under_step(view, under, x, y, (step + 1)), part);
 }
-static float4 under_step(View view, device const float * under, float x, float y, uint step) {
+static float4 under_step(View view, device const uint * under, float x, float y, uint step) {
     uint start = 0;
     auto w = view.under_wide;
     auto h = view.under_high;
     auto k = view.under_scale;
     uint i = 0;
     while (i < step) {
-        start = (start + ((w * h) * 4));
+        start = (start + (w * h));
         w = ((w + 1) / 2);
         h = ((h + 1) / 2);
         k = (k * 0.5f);
         i = (i + 1);
     }
-    auto u = within((((x - view.x) * k) - 0.5f), 0.0f, (float(w) - 1.0f));
-    auto v = within((((y - view.y) * k) - 0.5f), 0.0f, (float(h) - 1.0f));
+    auto u = within(((x * k) - 0.5f), 0.0f, (float(w) - 1.0f));
+    auto v = within(((y * k) - 0.5f), 0.0f, (float(h) - 1.0f));
     auto iu = uint(floor(u));
     auto iv = uint(floor(v));
     auto ju = (((iu + 1) < w) ? (iu + 1) : iu);
     auto jv = (((iv + 1) < h) ? (iv + 1) : iv);
     auto fu = (u - floor(u));
     auto fv = (v - floor(v));
-    auto a = blend(texel(under, (start + (((iv * w) + iu) * 4))), texel(under, (start + (((iv * w) + ju) * 4))), fu);
-    auto b = blend(texel(under, (start + (((jv * w) + iu) * 4))), texel(under, (start + (((jv * w) + ju) * 4))), fu);
+    auto a = blend(texel(under, ((start + (iv * w)) + iu)), texel(under, ((start + (iv * w)) + ju)), fu);
+    auto b = blend(texel(under, ((start + (jv * w)) + iu)), texel(under, ((start + (jv * w)) + ju)), fu);
     return blend(a, b, fv);
 }
-static float4 texel(device const float * under, uint at) {
-    auto i = uint(at);
-    return light(under[i], under[(i + 1)], under[(i + 2)], under[(i + 3)]);
+static float4 texel(device const uint * under, uint at) {
+    auto n = under[uint(at)];
+    auto r = (float((n % 2048)) / 2047.0f);
+    auto g = (float(((n / 2048) % 2048)) / 2047.0f);
+    auto b = (float((n / 4194304)) / 1023.0f);
+    return light((r * r), (g * g), (b * b), 1.0f);
+}
+static float least_far(Pane p, float x, float y) {
+    auto u = (((p.ax * x) + (p.bx * y)) + p.cx);
+    auto v = (((p.ay * x) + (p.by * y)) + p.cy);
+    auto ou = most((0.0f - u), (u - float(p.wide)));
+    auto ov = most((0.0f - v), (v - float(p.high)));
+    auto out = (most(ou, ov) / p.cells);
+    if (out <= 0.0f) {
+        return 0.0f;
+    }
+    return ((((((REACH + out) - (2.0f / p.cells)) * p.squeeze) - p.grow) - p.fuse) - fabs(p.drop));
 }
 static float joined_share(float a, float b, float k) {
     auto h = most((k - fabs((a - b))), 0.0f);
@@ -200,31 +216,48 @@ static float covered(float far, float half_) {
     auto t = within((0.5f - (far / (2.0f * half_))), 0.0f, 1.0f);
     return ((t * t) * (3.0f - (2.0f * t)));
 }
-static float4 glass_pixel(View view, device const Pane * panes, device const float * fields, device const float * under, float px, float py) {
+static float4 glass_pixel(View view, device const Pane * panes, device const float * fields, device const uint * under, float px, float py) {
     auto ray = Ray{(view.x + (px * view.unit)), (view.y + (py * view.unit)), (view.unit * 0.75f), even(0.0f), even(1.0f)};
     auto left = view.panes;
     while (left > 0) {
         left = (left - 1);
         auto i = (view.first + left);
         auto p = panes[uint(i)];
-        auto e = edge_at(p, fields, ray.x, ray.y);
-        auto below = edge_at(p, fields, ray.x, (ray.y - p.drop)).far;
-        auto more = (left > 0);
-        while (more) {
-            auto q = panes[uint(((view.first + left) - 1))];
+        auto clear = ((p.glow <= 0.0f) && (least_far(p, ray.x, ray.y) > (REACH - 0.2f)));
+        auto next = left;
+        auto on = (left > 0);
+        while (on && clear) {
+            auto q = panes[uint(((view.first + next) - 1))];
             if (q.joined == 0) {
-                more = false;
+                on = false;
             } else {
-                auto f = edge_at(q, fields, ray.x, ray.y);
-                auto share = joined_share(e.far, f.far, q.fuse);
-                e = Edge{joined_far(e.far, f.far, q.fuse), mix(e.nx, f.nx, share), mix(e.ny, f.ny, share)};
-                below = joined_far(below, edge_at(q, fields, ray.x, (ray.y - p.drop)).far, q.fuse);
-                p = mix_panes(p, q, share);
-                left = (left - 1);
-                more = (left > 0);
+                clear = ((q.glow <= 0.0f) && (least_far(q, ray.x, ray.y) > (REACH - 0.2f)));
+                next = (next - 1);
+                on = (next > 0);
             }
         }
-        ray = through_sheet(ray, p, e, below);
+        if (clear) {
+            left = next;
+        } else {
+            auto e = edge_at(p, fields, ray.x, ray.y);
+            auto below = edge_at(p, fields, ray.x, (ray.y - p.drop)).far;
+            auto more = (left > 0);
+            while (more) {
+                auto q = panes[uint(((view.first + left) - 1))];
+                if (q.joined == 0) {
+                    more = false;
+                } else {
+                    auto f = edge_at(q, fields, ray.x, ray.y);
+                    auto share = joined_share(e.far, f.far, q.fuse);
+                    e = Edge{joined_far(e.far, f.far, q.fuse), mix(e.nx, f.nx, share), mix(e.ny, f.ny, share)};
+                    below = joined_far(below, edge_at(q, fields, ray.x, (ray.y - p.drop)).far, q.fuse);
+                    p = mix_panes(p, q, share);
+                    left = (left - 1);
+                    more = (left > 0);
+                }
+            }
+            ray = through_sheet(ray, p, e, below);
+        }
     }
     auto behind = back_light(view, under, ray.x, ray.y, ray.wide);
     auto sum = (ray.seen + (ray.through * behind));
@@ -299,7 +332,7 @@ static float screen(float v, uint2 at) {
 }
 struct Tile { uint left; uint top; uint wide; uint high; View view; };
 kernel void glass_tiles(device const Tile *tiles [[buffer(0)]], device const Pane *panes [[buffer(1)]],
-                        device const float *fields [[buffer(2)]], device const float *under [[buffer(3)]],
+                        device const float *fields [[buffer(2)]], device const uint *under [[buffer(3)]],
                         constant uint &at [[buffer(4)]], texture2d<float, access::write> out [[texture(0)]],
                         uint2 px [[thread_position_in_grid]]) {
     device const Tile &tile = tiles[at];

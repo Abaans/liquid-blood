@@ -1,10 +1,12 @@
-/// `bench SCENE WIDTH FRAMES`: one line of JSON with medians, after a warm-up that is not counted.
+/// `bench SCENE WIDTH FRAMES [over|fresh] [SAVE]`: one line of JSON with medians, after a warm-up that is not counted.
+///
+/// `over` lays the glass on a picture, `fresh` hands it a new picture for every frame. SAVE keeps what both renderers drew.
 namespace liquid.bench
 
 @derive(std.Json)
 struct Row {
-    scene: str, width: u64, height: u64, sheets: u64, frames: u64
-    fields_us: f64, gpu_us: f64, gpu_p95_us: f64, frame_us: f64, frame_p95_us: f64, cpu_us: f64
+    scene: str, behind: str, width: u64, height: u64, sheets: u64, frames: u64
+    fields_us: f64, gpu_us: f64, gpu_p95_us: f64, frame_us: f64, frame_p95_us: f64, cpu_us: f64, behind_us: f64, most_apart: u64
 }
 
 pub fn main() -> u8 {
@@ -12,7 +14,7 @@ pub fn main() -> u8 {
         try { run()?; 0 } catch {
             liquid.Wrong { line, why } => { std.sys.Stdio.eprintln("line $line: $why"); 1 }
             liquid.metal.Broken { why } => { std.sys.Stdio.eprintln(why); 1 }
-            _ => { std.sys.Stdio.eprintln("usage: bench SCENE WIDTH FRAMES"); 2 }
+            _ => { std.sys.Stdio.eprintln("usage: bench SCENE WIDTH FRAMES [over|fresh] [SAVE]"); 2 }
         }
     }
 }
@@ -24,11 +26,28 @@ fn at(mut v: Vec<f64>, part: f64) -> f64 {
     v[((v.len() - 1).to_f64() * part).round().to_u64()]
 }
 
+/// Colours in waves with dark dashes over them: the picture liquid-rust measures its showcase on.
+fn waves(wide: u64, high: u64) -> liquid.Picture {
+    let px = Vec.with_capacity<u8>(wide * high * 4)
+    for y in 0..high {
+        for x in 0..wide {
+            let u = x.to_f32() / wide.to_f32()
+            let v = y.to_f32() / high.to_f32()
+            let k: f32 = if y / 18 % 3 == 0 && x / 9 % 7 != 0 { 0.65 } else { 1.0 }
+            px.push(((0.5 + 0.5 * (6.0 * u + 1.0).sin()) * k * 255.0).to_u8())
+            px.push(((0.5 + 0.5 * (5.0 * v + 2.0).sin()) * k * 255.0).to_u8())
+            px.push(((0.5 + 0.5 * (4.0 * (u + v)).cos()) * k * 255.0).to_u8())
+            px.push(255)
+        }
+    }
+    liquid.Picture { wide, high, px }
+}
+
 fn since(t: u64) -> f64 { (std.perf.now_ns() - t).to_f64() * 0.001 }
 
 fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } fails { liquid.Wrong, liquid.metal.Broken, std.sys.IoError, std.Malformed, std.Overflow } {
     let a = std.os.args()
-    if a.len() != 3 { fail std.Malformed { at: 0 } }
+    if a.len() < 3 || a.len() > 5 { fail std.Malformed { at: 0 } }
     let p = liquid.Plan.read(std.sys.Fs.read_text(a[0])?)?
     let wide = std.num.parse_u64(a[1])?
     let n = std.num.parse_u64(a[2])?
@@ -40,6 +59,16 @@ fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid
         p.make(mut s, std.num.max(wide, high))
         fields.push(since(t))
     }
+    let how = if a.len() > 3 { a[3].clone() } else { "nothing" }
+    let picture = if how == "nothing" { liquid.Picture { wide: 0, high: 0, px: [] } } else { waves(wide, high) }
+    let behind: Vec<f64> = []
+    if how != "nothing" {
+        for _ in 0..15u64 {
+            let t = std.perf.now_ns()
+            s.behind(picture)
+            behind.push(since(t))
+        }
+    }
     let g = liquid.metal.Gpu.open()?
     let gpu: Vec<f64> = []
     let frame: Vec<f64> = []
@@ -47,6 +76,7 @@ fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid
     for i in 0..n + 30 {
         let t = std.perf.now_ns()
         p.pose(mut s, long * (i % 120).to_f64() / 120.0, wide)
+        if how == "fresh" { s.behind(picture) }
         // The picture stays on the GPU, as it does in a window.
         g.paint(s, wide, high)?
         if i < 30 { continue }
@@ -60,6 +90,15 @@ fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid
         let _ = s.draw(wide, high)
         cpu.push(since(t))
     }
-    let row = Row { scene: a[0].clone(), width: wide, height: high, sheets: p.sheets.len(), frames: n, fields_us: at(mut fields, 0.5), gpu_us: at(mut gpu, 0.5), gpu_p95_us: at(mut gpu, 0.95), frame_us: at(mut frame, 0.5), frame_p95_us: at(mut frame, 0.95), cpu_us: at(mut cpu, 0.5) }
+    p.pose(mut s, 0.0, wide)
+    let one = s.draw(wide, high)
+    let two = g.draw(s, [liquid.metal.Tile { wide: wide.to_u32(), high: high.to_u32(), view: s.view }], wide, high)?
+    let apart: u64 = 0
+    for i in 0..one.px.len() { apart = std.num.max(apart, (one.px[i].to_i64() - two.px[i].to_i64()).abs().to_u64()) }
+    if a.len() > 4 {
+        std.sys.Fs.write("${a[4]}-cpu.png", one.png())?
+        std.sys.Fs.write("${a[4]}-gpu.png", two.png())?
+    }
+    let row = Row { scene: a[0].clone(), behind: how, width: wide, height: high, sheets: p.sheets.len(), frames: n, fields_us: at(mut fields, 0.5), gpu_us: at(mut gpu, 0.5), gpu_p95_us: at(mut gpu, 0.95), frame_us: at(mut frame, 0.5), frame_p95_us: at(mut frame, 0.95), cpu_us: at(mut cpu, 0.5), behind_us: at(mut behind, 0.5), most_apart: apart }
     std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(row)}\n"))?
 }

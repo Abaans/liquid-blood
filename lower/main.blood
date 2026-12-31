@@ -24,7 +24,7 @@ static float screen(float v, uint2 at) {
 }
 struct Tile { uint left; uint top; uint wide; uint high; View view; };
 kernel void glass_tiles(device const Tile *tiles [[buffer(0)]], device const Pane *panes [[buffer(1)]],
-                        device const float *fields [[buffer(2)]], device const float *under [[buffer(3)]],
+                        device const float *fields [[buffer(2)]], device const uint *under [[buffer(3)]],
                         constant uint &at [[buffer(4)]], texture2d<float, access::write> out [[texture(0)]],
                         uint2 px [[thread_position_in_grid]]) {
     device const Tile &tile = tiles[at];

@@ -261,6 +261,13 @@ pub fn Plan.pose(p: Plan, mut s: Scene, time: f64, wide_px: u64) {
         s.panes.push(now.pane.lay(sheet.field, now.place(sheet.field)))
     }
     let v = View { unit: (p.wide / wide_px.to_f64()).to_f32(), panes: s.panes.len().to_u32(), height: p.high.to_f32() }
+    // The picture behind fills the canvas from side to side.
+    if s.under.steps > 0 {
+        v.under_wide = s.under.wide
+        v.under_high = s.under.high
+        v.under_steps = s.under.steps
+        v.under_scale = (s.under.wide.to_f64() / p.wide).to_f32()
+    }
     if p.back is .Some((top, low)) {
         v.back = 1.0
         v.back_top_r = top[0]

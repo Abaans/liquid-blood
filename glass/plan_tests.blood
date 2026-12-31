@@ -171,3 +171,42 @@ test "a picture and a film are PNG files that hold every pixel" {
     let text = std.text.from_utf8_lossy(film)
     assert(text.contains("acTL") && text.contains("fcTL") && text.contains("fdAT"))
 }
+
+test "bare parts show the picture behind as it is, and frost spreads it" {
+    provide { std.tasks.PoolTasks } {
+        let back = Picture { wide: 96, high: 96, px: [if i % 4 == 3 { 255 } else { ((i / 4 % 96) * 2 + (i / 384 % 2) * 60).to_u8() } for i in 0..36864u64] }
+        let p = Plan.read("glass pane #000 body 0 hide 0 bend 0 frost 1 line 0 shade 0 rim 0.001 rim-side 0 rim-top 0 rim-low 0 sheen 0\n rect 12 0 12 24\n")?
+        let s = Scene {}
+        p.make(mut s, 96)
+        s.behind(back)
+        p.pose(mut s, 0.0, 96)
+        let q = s.draw(96, 96)
+        // One for the noise that hides steps.
+        for y in 0..96u64 { for x in 0..30u64 { assert((px(q, x, y, 0) - px(back, x, y, 0)).abs() <= 1) } }
+        // The rows differ by 60 behind, and by next to nothing through frost.
+        for y in 20..60u64 { assert((px(q, 72, y, 1) - px(q, 72, y + 1, 1)).abs() <= 4) }
+        s.clear_behind()
+        p.pose(mut s, 0.0, 96)
+        assert(px(s.draw(96, 96), 5, 5, 3) == 0)
+    }
+}
+
+test "a ray skips only sheets that cannot reach it" {
+    let s = Scene {}
+    let p = Plan.read("canvas 60 60\nglass a #f00 fuse 4 turn 30 scale 0.6\n rect 6 6 10 7 2\nglass b #f00 flip 60 grow 0.4 drop 2\n circle 24 14 4\n")?
+    p.make(mut s, 256)
+    p.pose(mut s, 0.0, 256)
+    let skipped: u64 = 0
+    for q in s.panes {
+        for i in 0..3600u64 {
+            let x = (i % 60).to_f32()
+            let y = (i / 60).to_f32()
+            let low = least_far(q, x, y)
+            if low <= REACH - 0.2 { continue }
+            skipped += 1
+            assert(edge_at(q, s.fields.store, x, y).far - q.fuse >= low - 0.05 || edge_at(q, s.fields.store, x, y).far > REACH - 0.2)
+            assert(edge_at(q, s.fields.store, x, y - q.drop).far > REACH - 0.2)
+        }
+    }
+    assert(skipped > 1000)
+}

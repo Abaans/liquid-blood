@@ -6,7 +6,7 @@ pub struct Scene {
     pub view: View = View {}
     pub panes: Vec<Pane> = []
     pub fields: Fields = Fields {}
-    pub under: Vec<f32> = []
+    pub under: Under = Under {}
 }
 
 /// Straight 8-bit RGBA, top to bottom.
@@ -29,7 +29,7 @@ pub fn from_screen(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { ((v + 0
 
 pub fn Scene.row(s: Scene, y: u64, mut out: [u8]) {
     for x in 0..out.len() / 4 {
-        let v = glass_pixel(s.view, s.panes, s.fields.store, s.under, x.to_f32() + 0.5, y.to_f32() + 0.5)
+        let v = glass_pixel(s.view, s.panes, s.fields.store, s.under.store, x.to_f32() + 0.5, y.to_f32() + 0.5)
         let a = lane(v, 3)
         let k = if a > 0.0 { 1.0 / a } else { 0.0 }
         out[x * 4] = to_screen(lane(v, 0) * k, x, y)

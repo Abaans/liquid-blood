@@ -97,7 +97,7 @@ pub struct View {
     pub back_low_b: f32 = 0.0
     pub back: f32 = 0.0
     pub height: f32 = 24.0
-    /// A picture behind the glass, in half steps: its size, and pixels for one unit. 0 wide is none.
+    /// A picture behind the glass, in half steps: its size, and its pixels for one unit. 0 wide is none.
     pub under_wide: u32 = 0
     pub under_high: u32 = 0
     pub under_scale: f32 = 1.0
@@ -178,48 +178,66 @@ pub fn edge_at(p: Pane, fields: [f32], x: f32, y: f32) -> Edge {
 }
 
 /// Light behind the glass.
-pub fn back_light(view: View, under: [f32], x: f32, y: f32, wide: f32) -> simd<f32, 4> {
+pub fn back_light(view: View, under: [u32], x: f32, y: f32, wide: f32) -> simd<f32, 4> {
     let t = within(y / view.height, 0.0, 1.0)
     let plain = light(mix(view.back_top_r, view.back_low_r, t), mix(view.back_top_g, view.back_low_g, t), mix(view.back_top_b, view.back_low_b, t), 1.0)
     if view.under_wide == 0 { return plain * even(view.back) }
     // Each step is half the size of the one before. The two nearest to the width of the ray are mixed.
-    let level = within((most(wide * view.under_scale * 2.0, 1.0)).log2(), 0.0, view.under_steps.to_f32() - 1.0)
+    // A ray no glass has touched is one pixel wide, so it reads the picture as it is.
+    let level = within((most(wide * view.under_scale / 0.75, 1.0)).log2(), 0.0, view.under_steps.to_f32() - 1.0)
     let step = level.floor().to_u32()
     let near = under_step(view, under, x, y, step)
-    if step + 1 >= view.under_steps { return near }
-    blend(near, under_step(view, under, x, y, step + 1), level - level.floor())
+    let part = level - level.floor()
+    if part < 0.004 { return near }
+    blend(near, under_step(view, under, x, y, step + 1), part)
 }
 
 /// One step of the picture behind, smooth between its pixels.
-pub fn under_step(view: View, under: [f32], x: f32, y: f32, step: u32) -> simd<f32, 4> {
+pub fn under_step(view: View, under: [u32], x: f32, y: f32, step: u32) -> simd<f32, 4> {
     let start: u32 = 0
     let w = view.under_wide
     let h = view.under_high
     let k = view.under_scale
     let i: u32 = 0
     while i < step {
-        start = start + w * h * 4
+        start = start + w * h
         w = (w + 1) / 2
         h = (h + 1) / 2
         k = k * 0.5
         i = i + 1
     }
-    let u = within((x - view.x) * k - 0.5, 0.0, w.to_f32() - 1.0)
-    let v = within((y - view.y) * k - 0.5, 0.0, h.to_f32() - 1.0)
+    let u = within(x * k - 0.5, 0.0, w.to_f32() - 1.0)
+    let v = within(y * k - 0.5, 0.0, h.to_f32() - 1.0)
     let iu = u.floor().to_u32()
     let iv = v.floor().to_u32()
     let ju = if iu + 1 < w { iu + 1 } else { iu }
     let jv = if iv + 1 < h { iv + 1 } else { iv }
     let fu = u - u.floor()
     let fv = v - v.floor()
-    let a = blend(texel(under, start + (iv * w + iu) * 4), texel(under, start + (iv * w + ju) * 4), fu)
-    let b = blend(texel(under, start + (jv * w + iu) * 4), texel(under, start + (jv * w + ju) * 4), fu)
+    let a = blend(texel(under, start + iv * w + iu), texel(under, start + iv * w + ju), fu)
+    let b = blend(texel(under, start + jv * w + iu), texel(under, start + jv * w + ju), fu)
     blend(a, b, fv)
 }
 
-pub fn texel(under: [f32], at: u32) -> simd<f32, 4> {
-    let i = at.to_u64()
-    light(under[i], under[i + 1], under[i + 2], under[i + 3])
+/// Light from the four bytes one pixel is kept in: 11 bits of red and of green and 10 of blue, each the root of the light.
+pub fn texel(under: [u32], at: u32) -> simd<f32, 4> {
+    let n = under[at.to_u64()]
+    let r = (n % 2048).to_f32() / 2047.0
+    let g = (n / 2048 % 2048).to_f32() / 2047.0
+    let b = (n / 4194304).to_f32() / 1023.0
+    light(r * r, g * g, b * b, 1.0)
+}
+
+/// The least a sheet's edge can be away from here, without reading its field. The field stops `REACH` past the shape,
+/// so a ray beside it needs no closer look. This is what makes a small sheet on a large canvas cost little.
+pub fn least_far(p: Pane, x: f32, y: f32) -> f32 {
+    let u = p.ax * x + p.bx * y + p.cx
+    let v = p.ay * x + p.by * y + p.cy
+    let ou = most(0.0 - u, u - p.wide.to_f32())
+    let ov = most(0.0 - v, v - p.high.to_f32())
+    let out = most(ou, ov) / p.cells
+    if out <= 0.0 { return 0.0 }
+    (REACH + out - 2.0 / p.cells) * p.squeeze - p.grow - p.fuse - p.drop.abs()
 }
 
 /// Two parts joined into one edge, with a neck where they come near: the smaller distance, rounded where they are alike.
@@ -241,7 +259,7 @@ pub fn covered(far: f32, half: f32) -> f32 {
 }
 
 /// The light one pixel gets: red, green and blue as light, and how solid it is.
-pub fn glass_pixel(view: View, panes: [Pane], fields: [f32], under: [f32], px: f32, py: f32) -> simd<f32, 4> {
+pub fn glass_pixel(view: View, panes: [Pane], fields: [f32], under: [u32], px: f32, py: f32) -> simd<f32, 4> {
     let ray = Ray { x: view.x + px * view.unit, y: view.y + py * view.unit, wide: view.unit * 0.75, seen: even(0.0), through: even(1.0) }
     let left = view.panes
     while left > 0 {
@@ -249,24 +267,42 @@ pub fn glass_pixel(view: View, panes: [Pane], fields: [f32], under: [f32], px: f
         let i = view.first + left
         // A sheet's parts lie together. The last one is read first.
         let p = panes[i.to_u64()]
-        let e = edge_at(p, fields, ray.x, ray.y)
-        let below = edge_at(p, fields, ray.x, ray.y - p.drop).far
-        let more = left > 0
-        while more {
-            let q = panes[(view.first + left - 1).to_u64()]
+        // Nothing of the whole sheet reaches here: on to the next one.
+        let clear = p.glow <= 0.0 && least_far(p, ray.x, ray.y) > REACH - 0.2
+        let next = left
+        let on = left > 0
+        while on && clear {
+            let q = panes[(view.first + next - 1).to_u64()]
             if q.joined == 0 {
-                more = false
+                on = false
             } else {
-                let f = edge_at(q, fields, ray.x, ray.y)
-                let share = joined_share(e.far, f.far, q.fuse)
-                e = Edge { far: joined_far(e.far, f.far, q.fuse), nx: mix(e.nx, f.nx, share), ny: mix(e.ny, f.ny, share) }
-                below = joined_far(below, edge_at(q, fields, ray.x, ray.y - p.drop).far, q.fuse)
-                p = mix_panes(p, q, share)
-                left = left - 1
-                more = left > 0
+                clear = q.glow <= 0.0 && least_far(q, ray.x, ray.y) > REACH - 0.2
+                next = next - 1
+                on = next > 0
             }
         }
-        ray = through_sheet(ray, p, e, below)
+        if clear {
+            left = next
+        } else {
+            let e = edge_at(p, fields, ray.x, ray.y)
+            let below = edge_at(p, fields, ray.x, ray.y - p.drop).far
+            let more = left > 0
+            while more {
+                let q = panes[(view.first + left - 1).to_u64()]
+                if q.joined == 0 {
+                    more = false
+                } else {
+                    let f = edge_at(q, fields, ray.x, ray.y)
+                    let share = joined_share(e.far, f.far, q.fuse)
+                    e = Edge { far: joined_far(e.far, f.far, q.fuse), nx: mix(e.nx, f.nx, share), ny: mix(e.ny, f.ny, share) }
+                    below = joined_far(below, edge_at(q, fields, ray.x, ray.y - p.drop).far, q.fuse)
+                    p = mix_panes(p, q, share)
+                    left = left - 1
+                    more = left > 0
+                }
+            }
+            ray = through_sheet(ray, p, e, below)
+        }
     }
     let behind = back_light(view, under, ray.x, ray.y, ray.wide)
     let sum = ray.seen + ray.through * behind
