@@ -55,7 +55,7 @@ We changed liquid-rust's own benchmark in two ways: it also waits for every fram
 
 ## 10,431 icons
 
-`hemoglyph build library --looks glass --formats png --sizes 96` draws every icon of [Hemoglyph](https://github.com/Abaans/hemoglyph) in glass, on the processor, and writes 10,431 PNG files. Median of five runs: **1.64 s**, from 1.62 to 1.66 s. That is about 6,300 icons a second. It peaks at 143 MB.
+`hemoglyph build library --looks glass --formats png --sizes 96` draws every icon of [Hemoglyph](https://github.com/Abaans/hemoglyph) in glass, on the processor, and writes 10,431 PNG files. Median of five runs: **1.64 s**, from 1.62 to 1.66 s. That is about 6,300 icons a second. It peaks at 143 MB. This was Hemoglyph 0.7.0. Its glass look has changed since, and has not been measured again yet.
 
 ## Not measured
 

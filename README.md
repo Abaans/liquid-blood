@@ -113,7 +113,7 @@ On a MacBook Pro with an M5 Pro:
 | --- | --- |
 | A phone screen of moving glass, 1206 × 2622 pixels | 0.88 ms a frame |
 | Four sheets of glass at 3840 × 3840 | 2.85 ms a frame |
-| All 10,431 Hemoglyph icons in glass, as PNG files | 1.64 s |
+| All 10,431 icons of Hemoglyph 0.7.0 in glass, as PNG files | 1.64 s |
 | The whole command | one file of 1.46 MB |
 
 The same scene in three renderers, each held to 60 frames a second:
