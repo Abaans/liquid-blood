@@ -93,6 +93,7 @@ Lengths are in units of the canvas.
 | `glow`, `reach` | 0, 4 | Light the sheet gives off, and how far that goes |
 
 - Where `body` is more than `hide`, sheets get brighter where they overlap. That is what makes an overlap read.
+- To see glass bend, put an edge under it. Then let that edge through: `hide` near 0.2, `bend` above `bevel`, as in `bevel 1.7 bend 2.8`. Over a plain colour no bend shows. Keep `bevel` under half the width of the shape, or a crease shows along its middle.
 - Keep `bend` under a third of `bevel` for a calm edge. Above that the edge starts to mirror what is behind it, as thick glass does.
 
 ## Fusing

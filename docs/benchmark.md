@@ -1,6 +1,6 @@
 # Benchmark
 
-Measured on 31 December 2026 on a MacBook Pro with an Apple M5 Pro and 48 GB of memory, macOS 27.2.1, on mains power. Liquid Blood is commit 573ff2c, built with Blood 0.0.28. Nothing else was rendering, but the desktop and a few programs were open. Every number is the median of three runs unless it says otherwise. The wordmark was measured again later that day, after its letters were redrawn. The renderer had not changed. Version 0.1.1 cuts curves into finer steps when it builds a distance field, and has not been measured again yet. The work for each frame is the same.
+Measured on 31 December 2026 on a MacBook Pro with an Apple M5 Pro and 48 GB of memory, macOS 27.2.1, on mains power. Liquid Blood is commit 573ff2c, built with Blood 0.0.28. Nothing else was rendering, but the desktop and a few programs were open. Every number is the median of three runs unless it says otherwise. The wordmark was measured again later that day, after its letters were redrawn. The renderer had not changed. Version 0.1.1 cuts curves into finer steps when it builds a distance field, and has not been measured again yet. The work for each frame is the same. The wordmark also bends light more since then, with the same number of sheets.
 
 ## The renderer by itself
 
