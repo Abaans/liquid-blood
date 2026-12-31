@@ -27,11 +27,12 @@ pub struct Plan {
 }
 
 /// Every number a sheet can be given, by name. The guide and the errors list them from here.
-pub const NUMBERS: [(str, str); 25] = [
+pub const NUMBERS: [(str, str); 27] = [
     ("x", "moves it right"), ("y", "moves it down"), ("scale", "grows it about its middle"), ("turn", "turns it, in degrees")
     ("flip", "turns it like a coin, in degrees"), ("body", "how strong its own colour is, 0 to 1"), ("hide", "how much it hides of what is under it, 0 to 1")
     ("present", "whether it is there, 0 to 1"), ("grow", "makes it fatter, or thinner below 0"), ("fuse", "how far it flows to meet the next sheet; both become one")
     ("bevel", "how wide its round edge is"), ("bend", "how far the edge bends what is behind it"), ("frost", "how much it blurs what is behind it")
+    ("slip-x", "how far thick glass seems to move what is behind it to the right"), ("slip-y", "the same, down")
     ("rim", "how wide the light on its edge is"), ("rim-top", "that light at the top"), ("rim-low", "that light at the bottom"), ("rim-side", "that light all round")
     ("sheen", "a wide faint light inside the edge"), ("line", "the thin dark line outside"), ("drop", "how far its shadow falls"), ("soft", "how soft the shadow is")
     ("shade", "how dark the shadow is, 0 to 1"), ("stain", "how much of its colour the shadow keeps, 0 to 1"), ("glow", "light it gives off"), ("reach", "how far that light goes")
@@ -53,6 +54,8 @@ fn Sheet.set(mut s: Sheet, name: str, v: f64) -> bool {
         "bevel" => { s.pane.bevel = n }
         "bend" => { s.pane.bend = n }
         "frost" => { s.pane.frost = n }
+        "slip-x" => { s.pane.slip_x = n }
+        "slip-y" => { s.pane.slip_y = n }
         "rim" => { s.pane.rim = n }
         "rim-top" => { s.pane.rim_top = n }
         "rim-low" => { s.pane.rim_low = n }

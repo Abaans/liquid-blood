@@ -58,6 +58,9 @@ pub struct Pane {
     pub bevel: f32 = 1.6
     pub bend: f32 = 0.5
     pub frost: f32 = 0.05
+    /// Thick glass seen at an angle: how far what is behind it seems moved, right and down.
+    pub slip_x: f32 = 0.0
+    pub slip_y: f32 = 0.0
     /// Rim light: its width, and how strong it is at the top, at the bottom and all round.
     pub rim: f32 = 0.07
     pub rim_top: f32 = 1.0
@@ -377,8 +380,10 @@ pub fn through_sheet(ray: Ray, p: Pane, e: Edge, below: f32) -> Ray {
     let own = even(p.glow * p.present * (0.0 - most(far, 0.0) / p.reach).exp() * (0.0 - most(far, 0.0) / p.reach).exp())
     out.seen = ray.seen + ray.through * (adds * even(inside) + color * own * even(1.0 - inside * 0.4))
     out.through = ray.through * (lets * even(inside) + shade * even(1.0 - inside))
-    out.x = ray.x - e.nx * lens
-    out.y = ray.y - e.ny * lens
+    // The glass is as thick as its round edge is high, and the thicker it is, the further things behind it seem to move.
+    let thick = within(1.0 - u * u, 0.0, 1.0).sqrt() * inside
+    out.x = ray.x - e.nx * lens - p.slip_x * thick
+    out.y = ray.y - e.ny * lens - p.slip_y * thick
     out.wide = ray.wide + p.frost * inside * (1.0 + u)
     out
 }

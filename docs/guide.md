@@ -80,6 +80,7 @@ Lengths are in units of the canvas.
 | `fuse` | 0 | How far it flows to meet the next sheet |
 | `bevel` | 1.6 | How wide its round edge is |
 | `bend` | 0.5 | How far the edge bends what is behind it |
+| `slip-x`, `slip-y` | 0 | How far the thick glass seems to move what is behind it, right and down |
 | `frost` | 0.05 | How much it blurs what is behind it |
 | `rim` | 0.07 | How wide the light on its edge is |
 | `rim-top`, `rim-low`, `rim-side` | 1, 0.35, 0.12 | How strong that light is at the top, at the bottom and all round |
@@ -91,6 +92,7 @@ Lengths are in units of the canvas.
 
 - Where `body` is more than `hide`, sheets get brighter where they overlap. That is what makes an overlap read.
 - To see glass bend, put an edge under it. Then let that edge through: `hide` near 0.2, `bend` above `bevel`, as in `bevel 1.7 bend 2.8`. Over a plain colour no bend shows. Keep `bevel` under half the width of the shape, or a crease shows along its middle.
+- To break a line at the edge like a straw in a glass of water, lay it under the sheet and let it end well inside. Then give the sheet `slip-x 0.85 slip-y 0.4`. `bend` alone cannot do that where a line meets the edge head on: it only slides the line along itself.
 - Keep `bend` under a third of `bevel` for a calm edge. Above that the edge starts to mirror what is behind it, as thick glass does.
 
 ## Fusing

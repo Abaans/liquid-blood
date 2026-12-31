@@ -1,7 +1,7 @@
 /// The `liquid-blood` command: files, threads and exit codes around the renderer.
 Package {
     name: "liquid.cli"
-    version: "0.1.1"
+    version: "0.1.2"
     entry: "liquid.cli.main"
     caps: [.Env, .Fs, .Stdio, .Scheduler]
     deps: [

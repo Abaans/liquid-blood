@@ -42,6 +42,8 @@ static inline float within(float x, float lo, float hi) { return least(most(x, l
     float bevel;
     float bend;
     float frost;
+    float slip_x;
+    float slip_y;
     float rim;
     float rim_top;
     float rim_low;
@@ -319,8 +321,9 @@ static Ray through_sheet(Ray ray, Pane p, Edge e, float below) {
     auto own = even((((p.glow * p.present) * exp((0.0f - (most(far, 0.0f) / p.reach)))) * exp((0.0f - (most(far, 0.0f) / p.reach)))));
     out.seen = (ray.seen + (ray.through * ((adds * even(inside)) + ((color * own) * even((1.0f - (inside * 0.4f)))))));
     out.through = (ray.through * ((lets * even(inside)) + (shade * even((1.0f - inside)))));
-    out.x = (ray.x - (e.nx * lens));
-    out.y = (ray.y - (e.ny * lens));
+    auto thick = (sqrt(within((1.0f - (u * u)), 0.0f, 1.0f)) * inside);
+    out.x = ((ray.x - (e.nx * lens)) - (p.slip_x * thick));
+    out.y = ((ray.y - (e.ny * lens)) - (p.slip_y * thick));
     out.wide = (ray.wide + ((p.frost * inside) * (1.0f + u)));
     return out;
 }

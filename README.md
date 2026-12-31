@@ -131,7 +131,7 @@ Chrome's memory is a whole browser with one page open. liquid-rust is faster tha
 `glass/` is a package that asks for threads and touches nothing else. Add it to your `package.blood`:
 
 ```blood
-Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.1", path: "glass" }, caps: [.Scheduler] }
+Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.2", path: "glass" }, caps: [.Scheduler] }
 ```
 
 Then draw:

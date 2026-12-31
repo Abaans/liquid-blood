@@ -163,6 +163,19 @@ test "glass bends a line behind its edge and leaves the middle straight" {
     }
 }
 
+test "thick glass seems to move what is behind it, and thin glass at its very edge does not" {
+    provide { std.tasks.PoolTasks } {
+        // An upright bar goes in under the glass from below, at 11.5 to 12.5 of 24.
+        let under = "back #000\nglass bar #fff #fff body 1 hide 1 bend 0 shade 0 line 0 rim 0 sheen 0\n rect 11.5 0 1 24\nglass lens #000 body 0 hide 0 frost 0 bend 0 shade 0 line 0 rim 0.001 sheen 0 bevel 2 slip-x"
+        let still = drawn("$under 0\n rect 4 4 16 12 1\n", 0.0)?
+        let moved = drawn("$under 2\n rect 4 4 16 12 1\n", 0.0)?
+        assert(px(still, 48, 40, 0) > 200 && px(moved, 48, 40, 0) < 20)
+        assert(px(still, 56, 40, 0) < 20 && px(moved, 56, 40, 0) > 200)
+        // Where no glass lies on it, the bar stays.
+        assert(px(moved, 48, 80, 0) > 200)
+    }
+}
+
 test "a see-through picture keeps the colour of the light" {
     provide { std.tasks.PoolTasks } {
         let p = drawn("glass a #ff8040 #ff8040 body 0.6 hide 0.1 rim 0.001 sheen 0 line 0 shade 0\n circle 12 12 8\n", 0.0)?
