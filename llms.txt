@@ -1,6 +1,6 @@
 # Liquid Blood
 
-> Describe liquid glass in a few lines of text and get PNG, animation or video. A free, open source renderer written in Blood, with an agent skill and an MCP server.
+> Bend anything. A free, open source liquid glass engine: write a few lines of text, get glass that flows, fuses and bends what is behind it. With an agent skill and an MCP server.
 
 Install (macOS on Apple silicon, Linux on x86-64):
 
