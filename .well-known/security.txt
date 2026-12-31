@@ -1,0 +1,5 @@
+Contact: https://github.com/Abaans/liquid-blood/security/advisories/new
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: en
+Canonical: https://liquidblood.abaans.dev/.well-known/security.txt
+Policy: https://github.com/Abaans/liquid-blood/security/policy

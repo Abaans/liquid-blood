@@ -1,0 +1,15 @@
+# Liquid Blood
+
+> Describe liquid glass in a few lines of text and get PNG, animation or video. A free, open source renderer written in Blood, with an agent skill and an MCP server.
+
+Install (macOS on Apple silicon, Linux on x86-64):
+
+    curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh
+
+Then: liquid-blood new drop.glass; liquid-blood draw drop.glass --size 512 -o drop.png; liquid-blood film drop.glass -o film.png; liquid-blood mcp
+
+- [Guide to scenes](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/guide.md)
+- [Agent skill](https://raw.githubusercontent.com/Abaans/liquid-blood/main/skills/liquid-blood/SKILL.md)
+- [Benchmark](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/benchmark.md)
+- [Source](https://github.com/Abaans/liquid-blood)
+- [Hemoglyph, animated icons by the same author](https://hemoglyph.abaans.dev/llms.txt)
