@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- The scene of bench/panels.glass the way a web page draws it: backdrop-filter with a blur and an SVG displacement map.
+     Only Chromium accepts an SVG filter there. The page cannot fuse shapes, so the necks are missing.
+     docs/benchmark.md says how to run it. The answer is in the page's title. -->
+<meta charset="utf-8"><title>measuring</title>
+<style>
+html, body { margin: 0; background: #000; overflow: hidden }
+#all { position: relative; width: 402px; height: 874px; overflow: hidden }
+canvas.back { position: absolute; width: 402px; height: 874px }
+.g { position: absolute; box-shadow: 0 5px 9px #0002, 0 0 0 .5px #0004, inset 0 0 0 .7px #fff8, inset 0 1px 1px #fffc }
+</style>
+<svg width="0" height="0" style="position:absolute" id="defs"></svg>
+<div id="all"></div>
+<script>
+const all = document.getElementById('all'), defs = document.getElementById('defs')
+const back = document.createElement('canvas'); back.className = 'back'; back.width = 1206; back.height = 2622
+const b = back.getContext('2d'), im = b.createImageData(1206, 2622)
+for (let y = 0, i = 0; y < 2622; y++) for (let x = 0; x < 1206; x++, i += 4) {
+  const u = x / 1206, v = y / 2622, k = (y / 18 | 0) % 3 == 0 && (x / 9 | 0) % 7 != 0 ? .65 : 1
+  im.data[i] = (.5 + .5 * Math.sin(6 * u + 1)) * k * 255; im.data[i + 1] = (.5 + .5 * Math.sin(5 * v + 2)) * k * 255
+  im.data[i + 2] = (.5 + .5 * Math.cos(4 * (u + v))) * k * 255; im.data[i + 3] = 255
+}
+b.putImageData(im, 0, 0); all.append(back)
+// How far each pixel moves: outward normal of a round rectangle, strongest at the rim.
+function map(w, h, r, bevel) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  const g = c.getContext('2d'), d = g.createImageData(w, h)
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    const px = x + .5 - w / 2, py = y + .5 - h / 2, qx = Math.abs(px) - w / 2 + r, qy = Math.abs(py) - h / 2 + r
+    const ax = Math.max(qx, 0), ay = Math.max(qy, 0), l = Math.hypot(ax, ay)
+    const far = l + Math.min(Math.max(qx, qy), 0) - r
+    const nx = l > 0 ? ax / l * Math.sign(px) : qx > qy ? Math.sign(px) : 0, ny = l > 0 ? ay / l * Math.sign(py) : qx > qy ? 0 : Math.sign(py)
+    const s = Math.max(0, Math.min(1, 1 + far / bevel)) ** 3
+    d.data[i] = 128 - nx * s * 127; d.data[i + 1] = 128 - ny * s * 127; d.data[i + 2] = 128; d.data[i + 3] = 255
+  }
+  g.putImageData(d, 0, 0); return c.toDataURL()
+}
+let n = 0
+function glass(x, y, w, h, r, color, blur, bevel, bend) {
+  const id = 'f' + n++
+  defs.insertAdjacentHTML('beforeend', `<filter id="${id}" x="0" y="0" width="${w}" height="${h}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feImage href="${map(w, h, r, bevel)}" x="0" y="0" width="${w}" height="${h}" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="${bend}" xChannelSelector="R" yChannelSelector="G"/></filter>`)
+  const e = document.createElement('div'); e.className = 'g'
+  e.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${r}px;background:${color};backdrop-filter:blur(${blur}px) url(#${id})`
+  all.append(e); return e
+}
+for (const x of [40, 106, 172]) glass(x, 120, 58, 58, 29, '#fff8', 8, 12, 16)
+glass(250, 120, 110, 58, 29, '#2f8dffdd', 8, 12, 16)
+glass(60, 300, 120, 120, 60, '#ffffff1a', 3, 24, 28); glass(190, 330, 90, 90, 45, '#ffffff1a', 3, 24, 28)
+glass(40, 520, 322, 200, 34, '#ffffffa8', 12, 14, 18)
+const sheet = glass(150, 600, 200, 160, 28, '#ffffffa8', 12, 14, 18)
+sheet.style.willChange = 'transform'
+// The same spring, worked out from the time alone. Frames run as fast as the browser lets them.
+const plain = new URLSearchParams(location.search).get('glass') == 'off'
+if (plain) for (const e of document.querySelectorAll('.g')) e.style.backdropFilter = 'none'
+const spring = t => 1 - Math.exp(-10 * t) * (Math.cos(7.616 * t) + 10 / 7.616 * Math.sin(7.616 * t))
+const each = []; let i = 0, last = 0, start = 0
+function frame(now) {
+  now = performance.now()
+  if (i == 120) start = now
+  if (i > 120) each.push(now - last)
+  last = now
+  const t = i % 120 / 120
+  sheet.style.transform = `translateY(${-130 * (t < .5 ? spring(t) : 1 - spring(t - .5))}px)`
+  if (++i < (+new URLSearchParams(location.search).get("frames") || 1321)) return requestAnimationFrame(frame)
+  each.sort((a, b) => a - b)
+  document.title = JSON.stringify({ glass: !plain, frames: each.length, ms_a_frame: (now - start) / each.length, median_ms: each[each.length >> 1] })
+}
+addEventListener('load', () => setTimeout(() => requestAnimationFrame(frame), 1000))
+</script>

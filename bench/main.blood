@@ -1,6 +1,7 @@
-/// `bench SCENE WIDTH FRAMES [over|fresh] [SAVE]`: one line of JSON with medians, after a warm-up that is not counted.
+/// `bench SCENE WIDTH FRAMES [over|fresh|paced] [SAVE]`: one line of JSON with medians, after a warm-up that is not counted.
 ///
-/// `over` lays the glass on a picture, `fresh` hands it a new picture for every frame. SAVE keeps what both renderers drew.
+/// `over` lays the glass on a picture, `fresh` hands it a new picture for every frame, and `paced`
+/// draws 60 frames a second and no more, for `scripts/watch.sh` to watch from outside. SAVE keeps what both renderers drew.
 namespace liquid.bench
 
 @derive(std.Json)
@@ -10,11 +11,11 @@ struct Row {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.tasks.PoolTasks, liquid.metal.Metal } {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.tasks.PoolTasks, std.sys.Clock.Live, liquid.metal.Metal } {
         try { run()?; 0 } catch {
             liquid.Wrong { line, why } => { std.sys.Stdio.eprintln("line $line: $why"); 1 }
             liquid.metal.Broken { why } => { std.sys.Stdio.eprintln(why); 1 }
-            _ => { std.sys.Stdio.eprintln("usage: bench SCENE WIDTH FRAMES [over|fresh] [SAVE]"); 2 }
+            _ => { std.sys.Stdio.eprintln("usage: bench SCENE WIDTH FRAMES [over|fresh|paced] [SAVE]"); 2 }
         }
     }
 }
@@ -45,7 +46,7 @@ fn waves(wide: u64, high: u64) -> liquid.Picture {
 
 fn since(t: u64) -> f64 { (std.perf.now_ns() - t).to_f64() * 0.001 }
 
-fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid.metal.Metal } fails { liquid.Wrong, liquid.metal.Broken, std.sys.IoError, std.Malformed, std.Overflow } {
+fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, std.sys.Clock, liquid.metal.Metal } fails { liquid.Wrong, liquid.metal.Broken, std.sys.IoError, std.Malformed, std.Overflow } {
     let a = std.os.args()
     if a.len() < 3 || a.len() > 5 { fail std.Malformed { at: 0 } }
     let p = liquid.Plan.read(std.sys.Fs.read_text(a[0])?)?
@@ -73,7 +74,13 @@ fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, liquid
     let gpu: Vec<f64> = []
     let frame: Vec<f64> = []
     let long = std.f64.max(p.lasts(), 1.0)
+    let begun = std.perf.now_ns()
     for i in 0..n + 30 {
+        if how == "paced" {
+            let due = begun + i * 16666667
+            let now = std.perf.now_ns()
+            if due > now { std.time.sleep(std.time.Duration { ns: (due - now).to_i64() }) }
+        }
         let t = std.perf.now_ns()
         p.pose(mut s, long * (i % 120).to_f64() / 120.0, wide)
         if how == "fresh" { s.behind(picture) }

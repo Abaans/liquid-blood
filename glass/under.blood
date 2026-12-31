@@ -35,6 +35,15 @@ pub fn Scene.behind(mut s: Scene, p: Picture) needs { std.tasks.Tasks } {
     }
     let w = p.wide
     let h = p.high
+    // Room for every step at once, so that a large picture is never kept twice while the store grows.
+    let all = w * h
+    let (iw, ih) = (w, h)
+    while iw > 1 || ih > 1 {
+        iw = (iw + 1) / 2
+        ih = (ih + 1) / 2
+        all += iw * ih
+    }
+    s.under.store.reserve(all)
     s.under.store.append_copy(step)
     s.under.steps = 1
     while w > 1 || h > 1 {

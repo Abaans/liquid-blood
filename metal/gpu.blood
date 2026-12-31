@@ -67,7 +67,7 @@ pub fn Gpu.name(g: Gpu) -> str needs { Metal } {
 
 fn room(device: Obj, mut s: Store, bytes: u64) -> Obj needs { Metal } fails { Broken } {
     if s.handle is .Some(h) { if s.room >= bytes { return h } }
-    let want = std.num.max(bytes + bytes / 4, 256)
+    let want = std.num.max(bytes + std.num.min(bytes / 4, 1048576), 256)
     let .Some(b) = Metal.buffer(device, want, 0) else { fail Broken { why: "no room for $want bytes on the GPU" } }
     if s.handle is .Some(old) { Metal.release(old) }
     s.handle = .Some(b)

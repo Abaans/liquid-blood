@@ -10,4 +10,6 @@ echo "{\"machine\":\"$(sysctl -n machdep.cpu.brand_string)\",\"macos\":\"$(sw_ve
 for scene in examples/drop.glass examples/wordmark.glass; do
   for width in 512 1920 3840; do build/bench "$scene" "$width" 600; done
 done
+for how in over fresh; do build/bench bench/panels.glass 1206 600 "$how"; done
+scripts/watch.sh 10 build/bench bench/panels.glass 1206 1500 paced
 echo "{\"peak_memory_bytes_draw_512\":$( { /usr/bin/time -l build/liquid-blood draw examples/drop.glass --size 512 -o build/bench.png >/dev/null; } 2>&1 | awk '/peak memory footprint/{print $1}')}"

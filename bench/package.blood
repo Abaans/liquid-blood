@@ -3,7 +3,7 @@ Package {
     name: "liquid.bench"
     version: "0.1.0"
     entry: "liquid.bench.main"
-    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    caps: [.Env, .Fs, .Stdio, .Scheduler, .Clock]
     deps: [
         Dep { name: "liquid", caps: [] }
         Dep { name: "liquid.metal", caps: [], allow_ffi: true }
