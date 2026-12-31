@@ -17,6 +17,11 @@ pub struct Size { pub wide: u64, pub high: u64, pub deep: u64 = 1 }
 @repr(C)
 pub struct Region { pub x: u64 = 0, pub y: u64 = 0, pub z: u64 = 0, pub wide: u64, pub high: u64, pub deep: u64 = 1 }
 
+/// A size in points or pixels, as windows count them.
+@derive(Copy)
+@repr(C)
+pub struct Extent { pub wide: f64, pub high: f64 }
+
 pub extern service Metal {
     fn device() -> Option<Obj> = "MTLCreateSystemDefaultDevice"
     fn release(o: Obj) = "objc_release"
@@ -59,4 +64,17 @@ pub extern service Metal {
     @objc("status") fn status(commands: Obj) -> u64
     @objc("GPUStartTime") fn started(commands: Obj) -> f64
     @objc("GPUEndTime") fn ended(commands: Obj) -> f64
+    @objc_class("CAMetalLayer") fn layer_class() -> objc.ObjcClass
+    @objc_class("NSColorSpace") fn space_class() -> objc.ObjcClass
+    @objc("layer") fn new_layer(c: objc.ObjcClass) -> Obj
+    @objc("sRGBColorSpace") fn srgb(c: objc.ObjcClass) -> Obj
+    @objc("CGColorSpace") fn cg_space(s: Obj) -> Obj
+    @objc("setDevice:") fn set_device(layer: Obj, device: Obj)
+    @objc("setPixelFormat:") fn set_format(layer: Obj, format: u64)
+    @objc("setFramebufferOnly:") fn set_read_only(layer: Obj, only: bool)
+    @objc("setColorspace:") fn set_space(layer: Obj, space: Obj)
+    @objc("setDrawableSize:") fn set_drawable_size(layer: Obj, move size: Extent)
+    @objc("nextDrawable") fn next(layer: Obj) -> Option<Obj>
+    @objc("texture") fn texture_of(drawable: Obj) -> Obj
+    @objc("presentDrawable:") fn present(commands: Obj, drawable: Obj)
 }

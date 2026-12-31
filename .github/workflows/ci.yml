@@ -1,0 +1,37 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - run: for p in glass lower cli; do blood check "$p"; done
+      - run: for p in glass lower cli; do blood test "$p" --all-reaching; done
+      - run: scripts/shader.sh --check && scripts/texts.sh --check
+      - run: blood build liquid.cli.main --opt 1 --lto thin -o build/liquid-blood
+      - run: scripts/pack.sh build/liquid-blood linux-x86_64
+      # The installer and the MCP server, the way somebody meets them.
+      - run: LIQUID_BLOOD_FROM="file://$PWD/dist" LIQUID_BLOOD_PREFIX="$RUNNER_TEMP/in" sh install.sh
+      - run: test -s ~/.claude/skills/liquid-blood/SKILL.md && test -s ~/.agents/skills/liquid-blood/SKILL.md
+      - run: |
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"glass_draw","arguments":{"size":64,"scene":"glass a #f00\n circle 12 12 6"}}}' | "$RUNNER_TEMP/in/bin/liquid-blood" mcp | grep -q '"image/png"'
+      - uses: actions/upload-artifact@v4
+        with: { name: liquid-blood-linux-x86_64, path: dist/ }
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - run: for p in glass lower metal cli demo bench; do blood check "$p"; done
+      - run: for p in glass lower cli demo; do blood test "$p" --all-reaching; done
+      - run: scripts/shader.sh --check && scripts/texts.sh --check
+      - run: scripts/app.sh "$RUNNER_TEMP/app"

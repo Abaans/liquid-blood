@@ -26,6 +26,8 @@ pub struct Gpu {
     target: Option<Obj> = .None
     wide: u64 = 0
     high: u64 = 0
+    /// Which fields the GPU holds.
+    made: u64 = 0
     /// GPU time of the last draw, in seconds.
     pub seconds: f64 = 0.0
 }
@@ -84,18 +86,20 @@ fn Gpu.aim(mut g: Gpu, wide: u64, high: u64) -> Obj needs { Metal } fails { Brok
     t
 }
 
-/// Draws every tile, waits, and copies the picture back.
-pub fn Gpu.draw(mut g: Gpu, s: liquid.Scene, tiles: [Tile], wide: u64, high: u64) -> liquid.Picture needs { Metal } fails { Broken } {
-    let pool = Metal.pool()
-    defer Metal.drain(pool)
-    let target = g.aim(wide, high)?
+/// Copies the scene to where the GPU reads it, and asks for every tile. Nothing runs until the commands are committed.
+fn Gpu.ask(mut g: Gpu, s: liquid.Scene, tiles: [Tile], target: Obj) -> Obj needs { Metal } fails { Broken } {
     let bt = room(g.device, mut g.tiles, tiles.len() * std.mem.size_of<Tile>())?
     let bp = room(g.device, mut g.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())?
-    let bf = room(g.device, mut g.fields, s.fields.store.len() * 4)?
     let bu = room(g.device, mut g.under, s.under.len() * 4)?
     let _ = Metal.copy_tiles(Metal.contents(bt), tiles, tiles.len() * std.mem.size_of<Tile>())
     let _ = Metal.copy_panes(Metal.contents(bp), s.panes, s.panes.len() * std.mem.size_of<liquid.Pane>())
-    let _ = Metal.copy_floats(Metal.contents(bf), s.fields.store, s.fields.store.len() * 4)
+    // Fields change only when shapes do. Frames of one scene read what the first of them copied.
+    let had = g.fields.room
+    let bf = room(g.device, mut g.fields, s.fields.store.len() * 4)?
+    if g.fields.room != had || g.made != s.fields.made || g.made == 0 {
+        let _ = Metal.copy_floats(Metal.contents(bf), s.fields.store, s.fields.store.len() * 4)
+        g.made = s.fields.made
+    }
     if !s.under.is_empty() { let _ = Metal.copy_floats(Metal.contents(bu), s.under, s.under.len() * 4) }
     let commands = Metal.commands(g.queue)
     let e = Metal.encoder(commands)
@@ -111,11 +115,60 @@ pub fn Gpu.draw(mut g: Gpu, s: liquid.Scene, tiles: [Tile], wide: u64, high: u64
         Metal.dispatch(e, Size { wide: tiles[i].wide.to_u64(), high: tiles[i].high.to_u64() }, Size { wide: 8, high: 8 })
     }
     Metal.end(e)
+    commands
+}
+
+fn Gpu.finish(mut g: Gpu, commands: Obj) needs { Metal } fails { Broken } {
     Metal.commit(commands)
     Metal.wait(commands)
     if Metal.status(commands) == 5 { fail Broken { why: "the GPU could not finish the picture" } }
     g.seconds = Metal.ended(commands) - Metal.started(commands)
+}
+
+/// Draws every tile, waits, and copies the picture back.
+pub fn Gpu.draw(mut g: Gpu, s: liquid.Scene, tiles: [Tile], wide: u64, high: u64) -> liquid.Picture needs { Metal } fails { Broken } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    let target = g.aim(wide, high)?
+    let commands = g.ask(s, tiles, target)?
+    g.finish(commands)?
     let px = Vec.filled<u8>(wide * high * 4, 0)
     Metal.read(target, mut px, wide * 4, Region { wide, high }, 0)
     liquid.Picture { wide, high, px }
+}
+
+/// Draws and leaves the picture on the GPU. For measuring: a window does the same and then shows it.
+pub fn Gpu.paint(mut g: Gpu, s: liquid.Scene, wide: u64, high: u64) needs { Metal } fails { Broken } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    let target = g.aim(wide, high)?
+    let commands = g.ask(s, [Tile { wide: wide.to_u32(), high: high.to_u32(), view: s.view }], target)?
+    g.finish(commands)?
+}
+
+/// A Metal layer to put in a window. It holds pictures of `wide` by `high` pixels, which `Gpu.show` draws.
+pub fn Gpu.layer(g: Gpu) -> Obj needs { Metal } {
+    let l = Metal.retain(Metal.new_layer(Metal.layer_class()))
+    Metal.set_device(l, g.device)
+    Metal.set_format(l, 70 + 10)
+    // The shader writes the picture itself, so the layer's textures have to allow it.
+    Metal.set_read_only(l, false)
+    Metal.set_space(l, Metal.cg_space(Metal.srgb(Metal.space_class())))
+    l
+}
+
+/// Draws straight into the layer, with no copy. False when the window had no room for a new picture yet.
+pub fn Gpu.show(mut g: Gpu, s: liquid.Scene, layer: Obj, wide: u64, high: u64) -> bool needs { Metal } fails { Broken } {
+    let pool = Metal.pool()
+    defer Metal.drain(pool)
+    if g.wide != wide || g.high != high {
+        Metal.set_drawable_size(layer, Extent { wide: wide.to_f64(), high: high.to_f64() })
+        g.wide = wide
+        g.high = high
+    }
+    let .Some(next) = Metal.next(layer) else { return false }
+    let commands = g.ask(s, [Tile { wide: wide.to_u32(), high: high.to_u32(), view: s.view }], Metal.texture_of(next))?
+    Metal.present(commands, next)
+    g.finish(commands)?
+    true
 }

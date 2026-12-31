@@ -1,0 +1,111 @@
+/// What the demo holds and how it moves. It knows nothing of windows, so it can be tested without one.
+namespace liquid.demo
+
+/// Everything lies on this canvas, and a window shows as much of it as fits.
+pub const WIDE: f64 = 36.0
+pub const HIGH: f64 = 24.0
+
+struct Bead {
+    /// Which sheets move with it.
+    sheets: Vec<u64>
+    size: f64
+    x: f64
+    y: f64
+    vx: f64 = 0.0
+    vy: f64 = 0.0
+    /// Where it is going, and where its sheets were drawn.
+    to_x: f64
+    to_y: f64
+    home_x: f64
+    home_y: f64
+}
+
+pub struct Pond {
+    pub plan: liquid.Plan
+    beads: Vec<Bead>
+    held: Option<(u64, f64, f64)> = .None
+}
+
+pub fn Pond.new() -> Pond fails { liquid.Wrong } {
+    let plan = liquid.Plan.read(SCENE)?
+    let beads: Vec<Bead> = []
+    for i in 0..plan.sheets.len() {
+        let name = plan.sheets[i].name.clone()
+        if name == "wall" || name == "sign" { continue }
+        let (x, y, size): (f64, f64, f64) = match name { "coin" => (25.0, 12.0, 5.2), "one" => (8.0, 9.0, 3.4), "two" => (13.6, 14.0, 2.7), _ => (8.2, 17.0, 1.9) }
+        let bead = Bead { sheets: [i], size, x, y, to_x: x, to_y: y, home_x: x, home_y: y }
+        // The sign lies on the coin and goes where it goes.
+        if name == "coin" { for j in 0..plan.sheets.len() { if plan.sheets[j].name == "sign" { bead.sheets.push(j) } } }
+        beads.push(bead)
+    }
+    Pond { plan, beads }
+}
+
+pub fn Pond.press(mut p: Pond, x: f64, y: f64) {
+    p.held = .None
+    for i in 0..p.beads.len() {
+        let b = p.beads[i]
+        if (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y) <= b.size * b.size { p.held = .Some((i, b.x - x, b.y - y)) }
+    }
+}
+
+pub fn Pond.drag(mut p: Pond, x: f64, y: f64) {
+    let .Some((i, dx, dy)) = p.held else { return }
+    p.beads[i].to_x = std.f64.clamp(x + dx, 0.0, WIDE)
+    p.beads[i].to_y = std.f64.clamp(y + dy, 0.0, HIGH)
+}
+
+pub fn Pond.release(mut p: Pond) { p.held = .None }
+
+/// Sends everything home.
+pub fn Pond.home(mut p: Pond) {
+    for i in 0..p.beads.len() {
+        p.beads[i].to_x = p.beads[i].home_x
+        p.beads[i].to_y = p.beads[i].home_y
+    }
+}
+
+/// Moves on by `dt` seconds. False once everything rests: then there is nothing to draw until somebody touches it.
+pub fn Pond.step(mut p: Pond, dt: f64) -> bool {
+    let left = std.f64.clamp(dt, 0.0, 0.05)
+    let alive = false
+    // Short even steps, so that a slow frame moves things as far as two fast ones.
+    while left > 0.0 {
+        let h = std.f64.min(left, 1.0 / 240.0)
+        left -= h
+        for i in 0..p.beads.len() {
+            let b = p.beads[i].clone()
+            b.vx += ((b.to_x - b.x) * 170.0 - b.vx * 15.0) * h
+            b.vy += ((b.to_y - b.y) * 170.0 - b.vy * 15.0) * h
+            b.x += b.vx * h
+            b.y += b.vy * h
+            p.beads[i] = b
+        }
+    }
+    for i in 0..p.beads.len() {
+        let b = p.beads[i].clone()
+        if (b.to_x - b.x).abs() + (b.to_y - b.y).abs() < 0.002 && b.vx.abs() + b.vy.abs() < 0.01 {
+            b.x = b.to_x
+            b.y = b.to_y
+            b.vx = 0.0
+            b.vy = 0.0
+        } else {
+            alive = true
+        }
+        for k in b.sheets {
+            p.plan.sheets[k].x = b.x - b.home_x
+            p.plan.sheets[k].y = b.y - b.home_y
+        }
+        p.beads[i] = b
+    }
+    alive
+}
+
+/// The part of the canvas a window of this shape shows: all of it, in the middle.
+pub fn Pond.look(p: Pond, mut s: liquid.Scene, wide: u64, high: u64) {
+    p.plan.pose(mut s, 0.0, wide)
+    let unit = std.f64.max(WIDE / wide.to_f64(), HIGH / high.to_f64())
+    s.view.unit = unit.to_f32()
+    s.view.x = ((WIDE - unit * wide.to_f64()) * 0.5).to_f32()
+    s.view.y = ((HIGH - unit * high.to_f64()) * 0.5).to_f32()
+}

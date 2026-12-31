@@ -1,0 +1,25 @@
+namespace liquid.lower
+
+fn made(code: str) -> str fails { Refused } { metal("namespace x\n$code\n", "", "")? }
+
+fn refused_at(code: str) -> u64 {
+    try { let _ = made(code)? } catch { Refused { line, .. } => return line }
+    0
+}
+
+test "plain code becomes Metal" {
+    let out = made("pub fn half(a: f32, b: f32) -> f32 {\n    let c = a * 0.5\n    if c > b { c } else { b }\n}")?
+    // `half` is a type in Metal, so the name has to change.
+    assert(out.contains("float half_(float a, float b)") && out.contains("0.5f") && !out.contains("let "))
+}
+
+test "a function may stand before the one it calls" {
+    let out = made("pub fn a(x: f32) -> f32 { b(x) }\npub fn b(x: f32) -> f32 { x }")?
+    assert(out.find("float b(float x);")? < out.find("return b(x)")?)
+}
+
+test "what has no Metal form is refused with its line, never guessed" {
+    assert(refused_at("pub fn a(x: f32) -> f32 {\n    let v: Vec<f32> = []\n    x\n}") == 3)
+    assert(refused_at("pub fn a(x: f32) -> f32 {\n    for i in 0..3 { }\n    x\n}") == 3)
+    assert(refused_at("pub fn a(x: f32) -> f32 {\n    x\n") > 0)
+}

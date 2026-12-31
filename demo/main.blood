@@ -1,0 +1,100 @@
+/// Opens the window and runs until it is closed. While nothing moves it waits for the next event and does no work.
+namespace liquid.demo
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, Window, liquid.metal.Metal } {
+        try { run()? } catch {
+            liquid.Wrong { line, why } => { std.sys.Stdio.eprintln("the scene is wrong on line $line: $why"); 1 }
+            liquid.metal.Broken { why } => { std.sys.Stdio.eprintln("Liquid Blood needs Metal: $why"); 1 }
+        }
+    }
+}
+
+fn text(s: std.ffi.CStr) -> liquid.metal.Obj needs { Window } { Window.string(Window.string_class(), s) }
+
+fn menu(app: liquid.metal.Obj) needs { Window } {
+    let bar = Window.make(Window.menu_class())
+    let first = Window.make(Window.item_class())
+    let inside = Window.make(Window.menu_class())
+    Window.add_item(inside, Window.item(Window.alloc(Window.item_class()), text(c"Quit Liquid Blood"), Window.selector(c"terminate:"), text(c"q")))
+    Window.set_submenu(first, inside)
+    Window.add_item(bar, first)
+    Window.set_menu(app, bar)
+}
+
+fn run() -> u8 needs { Window, liquid.metal.Metal, std.sys.Env, std.sys.Stdio } fails { liquid.Wrong, liquid.metal.Broken } {
+    let pool = liquid.metal.Metal.pool()
+    defer liquid.metal.Metal.drain(pool)
+    let app = Window.shared(Window.app_class())
+    let _ = Window.set_policy(app, 0)
+    menu(app)
+    let gpu = liquid.metal.Gpu.open()?
+    let w = Window.open(Window.alloc(Window.window_class()), Area { wide: 1080.0, high: 720.0 }, 15, 2, false)
+    Window.set_released(w, false)
+    Window.set_title(w, text(c"Liquid Blood"))
+    Window.set_least(w, liquid.metal.Extent { wide: 480.0, high: 320.0 })
+    Window.center(w)
+    let view = Window.content(w)
+    let layer = gpu.layer()
+    // The layer goes in first: then the view is the layer's, and nothing is drawn over it.
+    Window.set_layer(view, layer)
+    Window.wants_layer(view, true)
+    Window.front(w, .None)
+    Window.launched(app)
+    Window.activate(app, true)
+
+    let pond = Pond.new()?
+    let s = liquid.Scene {}
+    pond.plan.make(mut s, 2160)
+    let mode = liquid.metal.Metal.retain(text(c"kCFRunLoopDefaultMode"))
+    let moving = true
+    let last = std.perf.now_ns()
+    let was = (0u64, 0u64)
+    while Window.visible(w) {
+        let turn = liquid.metal.Metal.pool()
+        defer liquid.metal.Metal.drain(turn)
+        // At rest this sleeps until somebody does something. In motion it takes what is there and draws.
+        let until = if moving { Window.soon(Window.date_class(), 0.0) } else { Window.never(Window.date_class()) }
+        let event = Window.next_event(app, std.u64.MAX, until, mode, true)
+        while event is .Some(e) {
+            // A key nobody answers makes the Mac beep, so the one that is answered here goes no further.
+            if !take(mut pond, view, e) { Window.send(app, e) }
+            event = Window.next_event(app, std.u64.MAX, Window.soon(Window.date_class(), 0.0), mode, true)
+        }
+        let now = std.perf.now_ns()
+        let dt = if moving { (now - last).to_f64() * 0.000000001 } else { 1.0 / 60.0 }
+        last = now
+        let k = Window.scale(w)
+        let b = Window.bounds(view)
+        let size = (std.f64.max(b.wide * k, 1.0).to_u64(), std.f64.max(b.high * k, 1.0).to_u64())
+        moving = pond.step(dt) || size != was
+        if moving {
+            Window.set_scale(layer, k)
+            was = size
+            pond.look(mut s, size.0, size.1)
+            let _ = gpu.show(s, layer, size.0, size.1)?
+        }
+    }
+    0
+}
+
+/// Space sends everything home. The pointer takes hold of whatever lies under it.
+fn take(mut pond: Pond, view: liquid.metal.Obj, e: liquid.metal.Obj) -> bool needs { Window } {
+    let kind = Window.kind(e)
+    if kind == 10 && Window.key(e) == 49 {
+        pond.home()
+        return true
+    }
+    if !(kind is 1 | 2 | 6) { return false }
+    let at = Window.spot(e)
+    let b = Window.bounds(view)
+    let unit = std.f64.max(WIDE / b.wide, HIGH / b.high)
+    let x = (WIDE - unit * b.wide) * 0.5 + at.x * unit
+    let y = (HIGH - unit * b.high) * 0.5 + (b.high - at.y) * unit
+    match kind {
+        1 => pond.press(x, y)
+        6 => pond.drag(x, y)
+        _ => pond.release()
+    }
+    false
+}

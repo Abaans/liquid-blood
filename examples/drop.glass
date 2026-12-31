@@ -9,6 +9,8 @@ glass stripe #c9c9d2 #8b8b96 body 0.8 hide 0.8 bend 0 rim 0 line 0 shade 0 sheen
 glass drop #f2142a bevel 2.4 bend 2 hide 0.35 fuse 3
   circle 12 12 2.1
   move y from -16 to 0 at 0 for 0.6 fall
+  move fuse from 3 to 0 at 1.1 for 0.3 smooth
+  move flip from 0 to 360 at 1.5 for 1.1 smooth
 
 glass coin #f2142a bevel 2.4 bend 2 hide 0.35
   circle 12 12 6.6

@@ -1,0 +1,15 @@
+name: Something is wrong
+description: A crash, a bad drawing or a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: What you did, what you expected and what you got. }
+    validations: { required: true }
+  - type: textarea
+    id: scene
+    attributes: { label: Scene, description: "The .glass text, if a drawing is involved.", render: text }
+  - type: input
+    id: version
+    attributes: { label: Version and system, placeholder: "liquid-blood --version, macOS 15" }
+    validations: { required: true }

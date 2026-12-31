@@ -1,0 +1,8 @@
+// The mark: two drops of glass, one on its way into the other, and a sheet lying across both.
+canvas 32 32
+glass tile #26262c #050507 body 1 hide 1 bend 0 line 0 shade 0 rim 0.08 rim-top 0.6 rim-low 0.35 rim-side 0.06 sheen 0.012 bevel 2
+  rect 2 2 28 28 7
+glass big #f2142a #7d0614 bevel 2 bend 0.6 fuse 3.4
+  circle 13.6 18.4 6.6
+glass small #ff4a55 #b50f22 bevel 1.4 bend 0.4
+  circle 21.6 10.6 3.1

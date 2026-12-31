@@ -1,0 +1,24 @@
+/// The demo app: one window with glass you can drag.
+Package {
+    name: "liquid.demo"
+    version: "0.1.0"
+    entry: "liquid.demo.main"
+    caps: [.Env, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "liquid", caps: [] }
+        Dep { name: "liquid.metal", caps: [], allow_ffi: true }
+        Dep { name: "objc", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "NSApplication", "NSWindow", "NSDate", "NSMenu", "NSMenuItem", "NSRunLoop", "NSString", "stringWithUTF8String:",
+            "sharedApplication", "setActivationPolicy:", "activateIgnoringOtherApps:", "finishLaunching", "setMainMenu:",
+            "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "updateWindows",
+            "alloc", "new", "initWithContentRect:styleMask:backing:defer:", "setReleasedWhenClosed:", "setTitle:", "center",
+            "setContentMinSize:", "makeKeyAndOrderFront:", "contentView", "setWantsLayer:", "setLayer:", "backingScaleFactor", "isVisible", "bounds",
+            "setContentsScale:", "type", "locationInWindow", "keyCode", "window", "distantFuture", "dateWithTimeIntervalSinceNow:",
+            "initWithTitle:action:keyEquivalent:", "addItem:", "setSubmenu:", "sel_registerName", "occlusionState",
+        ]
+        macos: Link { frameworks: ["AppKit", "Foundation"] }
+    }
+}

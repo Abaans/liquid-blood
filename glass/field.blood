@@ -23,6 +23,8 @@ pub struct Field {
 /// All fields of a scene, one after the other, and room to work in.
 pub struct Fields {
     pub store: Vec<f32> = []
+    /// Goes up with every change, so whoever keeps a copy knows when it is old.
+    pub made: u64 = 0
     turns: Vec<i32> = []
     inked: Vec<bool> = []
     border: Vec<Dot> = []
@@ -42,10 +44,14 @@ struct Crossing {
     shape: u64
 }
 
-pub fn Fields.clear(mut f: Fields) { f.store.clear() }
+pub fn Fields.clear(mut f: Fields) {
+    f.store.clear()
+    f.made += 1
+}
 
 /// Adds the field of some shapes joined in order, with `cells` cells for one unit.
 pub fn Fields.add(mut f: Fields, shapes: [Shape], cells: f64) -> Field {
+    f.made += 1
     let room = REACH.to_f64()
     let (x0, y0, x1, y1) = (1000000.0f64, 1000000.0f64, -1000000.0f64, -1000000.0f64)
     for s in shapes {

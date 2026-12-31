@@ -18,8 +18,10 @@ Package {
             "commandBuffer", "computeCommandEncoder", "setComputePipelineState:", "setBuffer:offset:atIndex:",
             "setBytes:length:atIndex:", "setTexture:atIndex:", "dispatchThreads:threadsPerThreadgroup:", "endEncoding",
             "commit", "waitUntilCompleted", "status", "GPUStartTime", "GPUEndTime",
+            "CAMetalLayer", "NSColorSpace", "layer", "sRGBColorSpace", "CGColorSpace", "setDevice:", "setPixelFormat:",
+            "setFramebufferOnly:", "setColorspace:", "setDrawableSize:", "nextDrawable", "texture", "presentDrawable:",
             "getBytes:bytesPerRow:fromRegion:mipmapLevel:",
         ]
-        macos: Link { frameworks: ["Foundation", "Metal"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "Metal", "QuartzCore"] }
     }
 }

@@ -1,0 +1,56 @@
+/// The few calls a window needs, straight from Blood.
+namespace liquid.demo
+
+@derive(Copy)
+@repr(C)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Area { pub x: f64 = 0.0, pub y: f64 = 0.0, pub wide: f64, pub high: f64 }
+
+pub extern service Window {
+    @objc_class("NSApplication") fn app_class() -> objc.ObjcClass
+    @objc_class("NSWindow") fn window_class() -> objc.ObjcClass
+    @objc_class("NSDate") fn date_class() -> objc.ObjcClass
+    @objc_class("NSMenu") fn menu_class() -> objc.ObjcClass
+    @objc_class("NSMenuItem") fn item_class() -> objc.ObjcClass
+    @objc_class("NSString") fn string_class() -> objc.ObjcClass
+    @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> liquid.metal.Obj
+    @objc("sharedApplication") fn shared(c: objc.ObjcClass) -> liquid.metal.Obj
+    @objc("setActivationPolicy:") fn set_policy(app: liquid.metal.Obj, policy: i64) -> bool
+    @objc("activateIgnoringOtherApps:") fn activate(app: liquid.metal.Obj, all: bool)
+    @objc("finishLaunching") fn launched(app: liquid.metal.Obj)
+    @objc("setMainMenu:") fn set_menu(app: liquid.metal.Obj, menu: liquid.metal.Obj)
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:")
+    fn next_event(app: liquid.metal.Obj, mask: u64, until: liquid.metal.Obj, mode: liquid.metal.Obj, take: bool) -> Option<liquid.metal.Obj>
+    @objc("sendEvent:") fn send(app: liquid.metal.Obj, event: liquid.metal.Obj)
+    @objc("updateWindows") fn update(app: liquid.metal.Obj)
+    @objc("alloc") fn alloc(c: objc.ObjcClass) -> liquid.metal.Obj
+    @objc("new") fn make(c: objc.ObjcClass) -> liquid.metal.Obj
+    @objc("initWithContentRect:styleMask:backing:defer:")
+    fn open(w: liquid.metal.Obj, move area: Area, style: u64, backing: u64, later: bool) -> liquid.metal.Obj
+    @objc("setReleasedWhenClosed:") fn set_released(w: liquid.metal.Obj, yes: bool)
+    @objc("setTitle:") fn set_title(w: liquid.metal.Obj, title: liquid.metal.Obj)
+    @objc("setContentMinSize:") fn set_least(w: liquid.metal.Obj, move size: liquid.metal.Extent)
+    @objc("center") fn center(w: liquid.metal.Obj)
+    @objc("makeKeyAndOrderFront:") fn front(w: liquid.metal.Obj, from: Option<liquid.metal.Obj>)
+    @objc("contentView") fn content(w: liquid.metal.Obj) -> liquid.metal.Obj
+    @objc("setWantsLayer:") fn wants_layer(view: liquid.metal.Obj, yes: bool)
+    @objc("setLayer:") fn set_layer(view: liquid.metal.Obj, layer: liquid.metal.Obj)
+    @objc("setContentsScale:") fn set_scale(layer: liquid.metal.Obj, scale: f64)
+    @objc("backingScaleFactor") fn scale(w: liquid.metal.Obj) -> f64
+    @objc("isVisible") fn visible(w: liquid.metal.Obj) -> bool
+    @objc("bounds") fn bounds(view: liquid.metal.Obj) -> Area
+    @objc("type") fn kind(event: liquid.metal.Obj) -> u64
+    @objc("locationInWindow") fn spot(event: liquid.metal.Obj) -> Spot
+    @objc("keyCode") fn key(event: liquid.metal.Obj) -> u16
+    @objc("window") fn window_of(event: liquid.metal.Obj) -> Option<liquid.metal.Obj>
+    @objc("distantFuture") fn never(c: objc.ObjcClass) -> liquid.metal.Obj
+    @objc("dateWithTimeIntervalSinceNow:") fn soon(c: objc.ObjcClass, seconds: f64) -> liquid.metal.Obj
+    @objc("initWithTitle:action:keyEquivalent:")
+    fn item(i: liquid.metal.Obj, title: liquid.metal.Obj, action: u64, key: liquid.metal.Obj) -> liquid.metal.Obj
+    @objc("addItem:") fn add_item(menu: liquid.metal.Obj, item: liquid.metal.Obj)
+    @objc("setSubmenu:") fn set_submenu(item: liquid.metal.Obj, menu: liquid.metal.Obj)
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+}
