@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/hero.png" alt="The words liquid blood in red glass, brighter where the strokes of each letter cross"></p>
+<p align="center"><img src="docs/images/hero.png" alt="The words liquid blood in dark red glass, with heavy feet, sagging bowls and one drip from the q"></p>
 
 <p align="center">
   <a href="https://github.com/Abaans/liquid-blood/releases/latest"><b>Download</b></a> ·
