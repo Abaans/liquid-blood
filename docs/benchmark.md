@@ -1,6 +1,6 @@
 # Benchmark
 
-Measured on 31 December 2026 on a MacBook Pro with an Apple M5 Pro and 48 GB of memory, macOS 27.2.1, on mains power. Liquid Blood is commit 573ff2c, built with Blood 0.0.28. Nothing else was rendering, but the desktop and a few programs were open. Every number is the median of three runs unless it says otherwise.
+Measured on 31 December 2026 on a MacBook Pro with an Apple M5 Pro and 48 GB of memory, macOS 27.2.1, on mains power. Liquid Blood is commit 573ff2c, built with Blood 0.0.28. Nothing else was rendering, but the desktop and a few programs were open. Every number is the median of three runs unless it says otherwise. The wordmark was measured again the same morning, after its letters were redrawn. The renderer had not changed.
 
 ## The renderer by itself
 
@@ -11,12 +11,12 @@ A frame is timed from placing the sheets to the GPU saying it is done. 600 frame
 | Drop, 4 sheets | 512 × 512 | 0.20 ms | 0.06 ms | 1.8 ms |
 | Drop, 4 sheets | 1920 × 1920 | 0.84 ms | 0.67 ms | 25.6 ms |
 | Drop, 4 sheets | 3840 × 3840 | 2.85 ms | 2.66 ms | 102 ms |
-| Wordmark, 18 sheets | 1920 × 688 | 0.73 ms | 0.55 ms | 8.7 ms |
-| Wordmark, 18 sheets | 3840 × 1376 | 2.34 ms | 2.15 ms | 35 ms |
+| Wordmark, 18 sheets | 1920 × 731 | 0.74 ms | 0.57 ms | 9.4 ms |
+| Wordmark, 18 sheets | 3840 × 1462 | 2.44 ms | 2.26 ms | 37 ms |
 | Panels, 8 sheets over a picture | 1206 × 2622 | 0.88 ms | 0.69 ms | 21.5 ms |
 
 - The smallest pictures vary most from run to run: the GPU has not reached full speed when they are done.
-- Making the distance fields takes 0.4 to 12.8 ms. It happens once for a size, not for every frame.
+- Making the distance fields takes 1 to 20 ms. It happens once for a size, not for every frame.
 - The two renderers never differ by more than one step in 255 in any of these pictures.
 - The `liquid-blood` command is one file of 1.46 MB. Drawing a 512 pixel picture with it peaks at 81 MB, most of which is Metal.
 
