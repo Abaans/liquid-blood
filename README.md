@@ -3,6 +3,7 @@
 <p align="center">
   <a href="https://github.com/Abaans/liquid-blood/releases/latest"><b>Download</b></a> ·
   <a href="docs/guide.md">Guide</a> ·
+  <a href="docs/benchmark.md">Benchmark</a> ·
   <a href="skills/liquid-blood/SKILL.md">Agent skill</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -45,11 +46,32 @@ The outlines above come from [Hemoglyph](https://github.com/Abaans/hemoglyph).
 
 Most glass effects copy the screen, blur it in several passes, and bend the copy. Liquid Blood draws in one pass.
 
-Every shape becomes a distance field once. Then one ray goes down through the stack for each pixel. Each sheet moves the ray, widens it, and colours what lies below. A wider ray reads softer edges from the sheets under it, so frost needs no blur pass and no picture in between. The cost of a frame is the pixels times the sheets.
+Every shape becomes a distance field once. Then one ray goes down through the stack for each pixel. Each sheet moves the ray, widens it, and colours what lies below. A wider ray reads softer edges from the sheets under it, so frost needs no blur pass and no picture in between. A ray skips every sheet that cannot reach it, so a small sheet on a large screen costs little.
 
-The shader is one file of ordinary Blood, [glass/shade.blood](glass/shade.blood). The processor runs it as it is. A small tool in this repository turns the same file into Metal for the GPU, and a test holds the two pictures together.
+The shader is one file of ordinary Blood, [glass/shade.blood](glass/shade.blood). The processor runs it as it is. A small tool in this repository turns the same file into Metal for the GPU. The benchmark compares the two pictures, and they stay within one step in 255.
 
 Two things are not Blood. About ten one-line maths helpers and the entry point of the GPU program are Metal text, kept in [lower/main.blood](lower/main.blood). And the build scripts are shell.
+
+## How fast
+
+On a MacBook Pro with an M5 Pro:
+
+| | |
+| --- | --- |
+| A phone screen of moving glass, 1206 × 2622 pixels | 0.88 ms a frame |
+| Four sheets of glass at 3840 × 3840 | 2.85 ms a frame |
+| All 10,431 Hemoglyph icons in glass, as PNG files | 1.64 s |
+| The whole command | one file of 1.46 MB |
+
+The same scene in three renderers, each held to 60 frames a second:
+
+| | Processor time a frame | GPU time a frame | Memory |
+| --- | --- | --- | --- |
+| **Liquid Blood** | **0.20 ms** | 3.1 ms | **153 MB** |
+| liquid-rust 0.2.6 | 1.69 ms | 3.4 ms | 293 MB |
+| Chrome 159, `backdrop-filter` | 4.41 ms | 3.0 ms | 648 MB |
+
+Chrome's memory is a whole browser with one page open. liquid-rust is faster than we are when the picture behind the glass changes with every frame. [The benchmark](docs/benchmark.md) has the method, the scenes and the limits.
 
 ## Install
 
@@ -96,7 +118,7 @@ plan.pose(mut scene, 1.25, 512)
 let picture = scene.draw(512, 512)
 ```
 
-`make` builds the distance fields once. `pose` is cheap, so it can run for every frame.
+`make` builds the distance fields once. `pose` is cheap, so it can run for every frame. `scene.behind(picture)`, called before `pose`, puts a picture of your own behind the glass.
 
 ## Limits
 
