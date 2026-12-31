@@ -1,7 +1,7 @@
 /// Draws Liquid Blood scenes with Metal. Every system name the package may call is listed under `symbols`.
 Package {
     name: "liquid.metal"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: [.Scheduler]
     deps: [
         Dep { name: "liquid", caps: [.Scheduler] }

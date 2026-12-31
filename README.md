@@ -1,7 +1,9 @@
+<p align="center"><img src="docs/images/mark.png" width="160" alt="The mark: two drops of red glass, the small one bending the edge of the big one"></p>
+
 <p align="center"><img src="docs/images/hero.png" alt="The words liquid blood in dark red glass, with heavy feet, sagging bowls and one drip from the q"></p>
 
 <p align="center">
-  <a href="https://github.com/Abaans/liquid-blood/releases/latest"><b>Download</b></a> ·
+  <a href="#install"><b>Install</b></a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/benchmark.md">Benchmark</a> ·
   <a href="skills/liquid-blood/SKILL.md">Agent skill</a> ·
@@ -28,6 +30,57 @@ glass coin #f2142a bevel 2.4 bend 2 hide 0.35
 ```
 
 The whole file, with the stripes and the sign, is [examples/drop.glass](examples/drop.glass).
+
+## Install
+
+One line. It installs the command, and a skill that teaches your agents to use it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh | sh
+```
+
+It works on macOS on Apple silicon and on Linux on x86-64. On the Mac it draws on the GPU. On Linux it draws on every core of the processor, and the picture is the same to within one step in 255, apart from a few pixels.
+
+**Then ask your agent:**
+
+```text
+/liquid-blood make our logo glass and put it on the website
+```
+
+**Or do it yourself:**
+
+```sh
+liquid-blood new drop.glass
+liquid-blood draw drop.glass --size 512 -o drop.png
+liquid-blood film drop.glass -o drop-film.png
+```
+
+## Add it to anything
+
+| Where | What to use |
+| --- | --- |
+| A website or a web app | `draw` a PNG, or `film` an animated PNG. Both go into a plain `<img>` and have a see-through background |
+| An iPhone, Mac or Android app | `draw` the sizes you need and add them to your assets |
+| An app icon | `draw` at 1024 pixels. [examples/mark.glass](examples/mark.glass) is ours |
+| A video | `film` into a folder of frames |
+| Any other language | Call the command with `--json`, or send the scene on stdin |
+| An agent | The skill, or `liquid-blood mcp` |
+| A Blood program | [The package](#in-your-own-blood-program), live on the GPU |
+
+The skill is installed for Claude Code, Codex, Cursor, Gemini CLI and others. To add it to one project only, so that your team gets it too, run `liquid-blood skill install --project` and commit the files.
+
+`liquid-blood mcp` serves the same work as tools, and hands each picture straight to the model:
+
+```sh
+claude mcp add liquid-blood -- liquid-blood mcp
+codex mcp add liquid-blood -- liquid-blood mcp
+```
+
+Every verb works without a window, never asks a question, and answers with one JSON object when you add `--json`. A mistake in a scene names its line.
+
+The [demo app](https://github.com/Abaans/liquid-blood/releases/latest) for the Mac has glass you can drag. It is not notarized, so macOS blocks it at first: open it once, then allow it in System Settings, under Privacy & Security.
+
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What it does
 
@@ -73,45 +126,12 @@ The same scene in three renderers, each held to 60 frames a second:
 
 Chrome's memory is a whole browser with one page open. liquid-rust is faster than we are when the picture behind the glass changes with every frame. [The benchmark](docs/benchmark.md) has the method, the scenes and the limits.
 
-## Install
-
-One line installs the command and a skill that teaches your agents to use it. It works on macOS on Apple silicon and on Linux on x86-64:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh | sh
-```
-
-Then:
-
-```sh
-liquid-blood new drop.glass
-liquid-blood draw drop.glass --size 512 -o drop.png
-liquid-blood film drop.glass -o drop-film.png
-```
-
-On the Mac it draws on the GPU. On Linux it draws on every core of the processor, and the picture is the same to within one step in 255, apart from a few pixels.
-
-The [demo app](https://github.com/Abaans/liquid-blood/releases/latest) for the Mac has glass you can drag. It is not notarized, so macOS blocks it at first: open it once, then allow it in System Settings, under Privacy & Security.
-
-To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## For your agent
-
-Every verb works without a window, never asks a question, and answers with one JSON object when you add `--json`. A mistake in a scene names its line.
-
-`liquid-blood mcp` serves the same work as tools, and hands each picture straight to the model:
-
-```sh
-claude mcp add liquid-blood -- liquid-blood mcp
-codex mcp add liquid-blood -- liquid-blood mcp
-```
-
 ## In your own Blood program
 
 `glass/` is a package that asks for threads and touches nothing else. Add it to your `package.blood`:
 
 ```blood
-Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.0", path: "glass" }, caps: [.Scheduler] }
+Dep { name: "liquid", source: .Git { url: "https://github.com/Abaans/liquid-blood.git", tag: "v0.1.1", path: "glass" }, caps: [.Scheduler] }
 ```
 
 Then draw:

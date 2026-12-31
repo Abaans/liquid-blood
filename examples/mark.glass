@@ -1,0 +1,8 @@
+// The mark: two drops of glass, the small one lying over the big one. Its round edge bends the edge of the drop below.
+canvas 32 32
+glass tile #26262c #050507 body 1 hide 1 bend 0 line 0 shade 0 rim 0.08 rim-top 0.6 rim-low 0.35 rim-side 0.06 sheen 0.012 bevel 2
+  rect 2 2 28 28 7
+glass big #e8152c #5e0210 bevel 2 bend 0.6 rim-top 1.2
+  path M14.874 5.6C15.827 5.6 16.453 6.497 16.993 8.084C18.616 12.084 21.215 14.912 21 18.5C21 22.311 17.911 25.4 14.1 25.4C10.289 25.4 7.2 22.311 7.2 18.5C7.415 14.912 10.354 12.084 12.457 8.084C13.187 6.497 13.921 5.6 14.874 5.6z
+glass small #ff5a66 #b01226 body 0.42 hide 0.06 bevel 1.35 bend 3 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.2 frost 0.04 
+  path M19.875 12.4C20.492 12.4 20.963 12.985 21.426 14.02C22.773 16.662 24.683 18.56 24.8 20.9C24.8 23.385 22.785 25.4 20.3 25.4C17.815 25.4 15.8 23.385 15.8 20.9C15.683 18.56 17.403 16.662 18.486 14.02C18.846 12.985 19.258 12.4 19.875 12.4z

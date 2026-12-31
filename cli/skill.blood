@@ -34,7 +34,7 @@ fn skill(o: SkillOpts) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fa
     let mcp: Vec<str> = ["claude mcp add liquid-blood -- liquid-blood mcp", "codex mcp add liquid-blood -- liquid-blood mcp"]
     if o.json { say_json(SkillOut { ok: true, files, agents, mcp }); return 0 }
     for i in 0..files.len() { say("${agents[i]}\n  ${files[i]}\n") }
-    say("Now ask your agent for something made of glass. It needs nothing else.\nIf you would rather connect it over MCP:\n")
+    say("Skill ready: Claude Code, Codex, Cursor, Gemini CLI\nNow ask your agent: /liquid-blood make our logo glass\nIf you would rather connect it over MCP:\n")
     for m in mcp { say("  $m\n") }
     0
 }

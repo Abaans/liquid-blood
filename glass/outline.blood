@@ -18,7 +18,7 @@ pub struct Shape {
 /// Draws a shape command by command. Curves are cut so that they stay within `fine` of the true line.
 pub struct Trace {
     pub shape: Shape = Shape {}
-    pub fine: f64 = 0.004
+    pub fine: f64 = 0.0006
     start: Dot = Dot {}
     pub at: Dot = Dot {}
 }

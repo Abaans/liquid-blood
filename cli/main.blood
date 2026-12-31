@@ -2,7 +2,7 @@
 /// and exits 0 when it did the work, 1 when the scene is wrong, 2 when it could not run.
 namespace liquid.cli
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.1"
 
 @derive(cli.Command)
 @cli.Command(name: "liquid-blood", about: "Native liquid glass for humans and agents", after_help: "Start with `liquid-blood guide`. Add --json to any verb for one JSON object on stdout.")
