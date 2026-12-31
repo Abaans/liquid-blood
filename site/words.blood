@@ -4,7 +4,7 @@ namespace liquid.site
 pub const HOME: str = "https://liquidblood.abaans.dev/"
 pub const REPO: str = "https://github.com/Abaans/liquid-blood"
 pub const TITLE: str = "Liquid Blood: open source liquid glass for humans and AI agents"
-pub const ABOUT: str = "Describe liquid glass in a few lines of text and get PNG, animation or video. A free, open source renderer written in Blood, with an agent skill and an MCP server."
+pub const ABOUT: str = "Bend anything. A free, open source liquid glass engine: write a few lines of text, get glass that flows, fuses and bends what is behind it. With an agent skill and an MCP server."
 pub const INSTALL: str = "curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh"
 pub const SETUP: str = "Set up Liquid Blood for me, the open source liquid glass renderer. Run: curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh. That installs the command and the agent skill. Then add an MCP server named liquid-blood that runs: ~/.local/bin/liquid-blood mcp. Then read the liquid-blood skill, draw me a drop of red glass and show it to me."
 
@@ -15,31 +15,49 @@ pub struct Ask {
 
 pub fn asks() -> Vec<Ask> {
     [
-        Ask { q: "What is Liquid Blood?", a: "A free, open source renderer for liquid glass. You describe sheets of glass in a short text scene, and it draws them so that they overlap, fuse, bend what is behind them and move. It is a command line tool, an agent skill, an MCP server and a package for the Blood programming language." },
+        Ask { q: "What is Liquid Blood?", a: "A free, open source engine for liquid glass. You describe sheets of glass in a short text scene, and it draws them so that they overlap, fuse, bend what is behind them and move. It is a command line tool, an agent skill, an MCP server and a package for the Blood programming language." },
         Ask { q: "How do I add liquid glass to my website?", a: "Draw a scene as a PNG, or film it as an animated PNG, and use it in a plain img tag. The background can be see-through. Or ask your AI agent: /liquid-blood make our logo glass and put it on the website." },
         Ask { q: "Does it work with Claude Code, Codex and Cursor?", a: "Yes. The installer adds a skill for Claude Code, Codex, Cursor, Gemini CLI and others. The command liquid-blood mcp serves the same work as MCP tools and hands each picture straight to the model." },
         Ask { q: "Which systems does it run on?", a: "The command runs on macOS on Apple silicon, where it draws on the GPU, and on Linux on x86-64, where it draws on the processor. There is no Windows version yet. This page runs in any current browser." },
+        Ask { q: "How is this page made?", a: "In Blood. The glass engine and the drop are Blood modules that run in your browser as WebAssembly, and their shaders are Blood too, turned into the language your graphics chip reads. A little JavaScript hands one to the other. Nothing on the page is a recording, except the film and the sea behind the last drops." },
+        Ask { q: "Is the bending real?", a: "The drop is traced one ray for each pixel, and the ray turns the way Snell's law says for glass with an index of 1.45: in at 45 degrees, 29.2 degrees inside. The colours spread wider than they would in real glass, so that you can see them." },
         Ask { q: "Can it put glass over other windows on my screen?", a: "No. It bends what is in the scene, or a picture you put behind it. It does not bend other windows." },
         Ask { q: "Is it made by Apple?", a: "No. Liquid Blood is an independent project and is not connected with Apple." },
     ]
 }
 
-/// The page. Words in double braces are filled in by the generator.
-pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a href="https://github.com/Abaans/liquid-blood/blob/main/docs/guide.md">Guide</a><a href="https://hemoglyph.abaans.dev/">Hemoglyph</a><a class="star" href="{{repo}}">Star on GitHub</a></header>
+/// The page. Words in double braces are filled in by the generator. `data-at` says between which parts of the scroll a
+/// line shows, 0 to 1.
+pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a href="#film">Watch the film</a><a class="star" href="{{repo}}">Star on GitHub</a></header>
 <main>
-<div id="top">
-<canvas id="pond" aria-hidden="true"></canvas>
-<h1 data-ink>Liquid glass you can write</h1>
-<p class="lead" data-ink>A few lines of text become glass that flows, fuses and bends what is behind it. Free and open source, for humans and AI agents.</p>
-<div class="acts">{{give}}<a class="act dim" href="#write">Write some glass</a></div>
-</div>
+<div id="bend" class="long"><div class="stay">
+<canvas id="drop" aria-hidden="true"></canvas><img class="still" src="/still.webp" width="1600" height="900" alt="">
+<div id="hero"><h1>Bend<br>anything.</h1>
+<p class="lead">Liquid Blood is a liquid glass engine. Write a few lines of text and get glass that flows, fuses and bends whatever is behind it. Free and open source, for humans and AI agents.</p>
+<div class="acts">{{give}}<span class="hint">Then grab the drop.</span></div></div>
+<p class="say" data-at="0.15 0.265">Pull it.</p>
+<p class="say" data-at="0.275 0.395">It pulls back.</p>
+<p class="say" data-at="0.41 0.585">Hit it.</p>
+<p class="say" data-at="0.605 0.755">Break it.</p>
+<p class="say" data-at="0.785 0.985">It remembers.</p>
+</div></div>
+
+<div id="any" class="long"><div class="stay">
+<canvas id="over" aria-hidden="true"></canvas><video id="world" src="/world.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video><img class="still" src="/world.webp" width="1600" height="900" loading="lazy" alt="">
+<div id="labels" aria-hidden="true"><p class="bar"><b>For you</b><span>Records</span><span>Rooms</span><span>Radio</span></p><p class="side"><b>undertow</b><span>Tonight</span><span>Records</span><span>Rooms</span><span>Radio</span><span>Saved</span></p><p class="player"><i></i><span><b>Low Sun</b>Harbour Street</span><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></p></div>
+<h2 class="say" data-at="0 0.1">Now point it at anything.</h2>
+<p class="say" data-at="0.105 0.2">A letter.</p>
+<p class="say dark" data-at="0.27 0.45">An icon.</p>
+<p class="say low" data-at="0.52 0.7">A screen.</p>
+<p class="say" data-at="0.78 1.01">A whole world.</p>
+</div></div>
 
 <section id="write">
-<h2>These lines are the whole picture</h2>
-<p>Change a number and look. The renderer runs here in your browser, on your processor, with no WebGL. Your agent writes the same lines.</p>
+<h2>Eight hundred bytes of text</h2>
+<p>These lines are the whole picture. Change a number and the glass answers. Your agent writes the same lines.</p>
 <div class="desk">
 <textarea id="scene" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Glass scene" aria-describedby="verdict">{{drop}}</textarea>
-<div class="glass"><canvas id="play" width="1000" height="1000" role="img" aria-label="The scene, drawn as glass"></canvas></div>
+<div class="glass"><canvas id="play" role="img" aria-label="The scene, drawn as glass"></canvas></div>
 </div>
 <div class="under">
 <div class="set" role="group" aria-label="Scene"><button data-scene="drop" aria-pressed="true">Drop</button><button data-scene="two" aria-pressed="false">Two drops</button><button data-scene="mark" aria-pressed="false">Our logo</button><button data-scene="name" aria-pressed="false">Our name</button></div>
@@ -49,31 +67,31 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 {{scenes}}
 </section>
 
-<section id="numbers">
-<h2>Easy on your computer</h2>
-<p>The same moving glass at 60 frames a second on a phone screen of 1206 by 2622 pixels, on a MacBook Pro with an M5 Pro.</p>
-<table>
-<thead><tr><th></th><th scope="col">Processor time a frame</th><th scope="col">Memory</th></tr></thead>
-<tbody><tr class="us"><th scope="row">Liquid Blood</th><td>0.20 ms</td><td>153 MB</td></tr><tr><th scope="row">liquid-rust 0.2.6</th><td>1.69 ms</td><td>293 MB</td></tr><tr><th scope="row">Chrome 159</th><td>4.41 ms</td><td>648 MB</td></tr></tbody>
-</table>
-<p class="small">GPU time is about even for all three. Chrome's memory is a whole browser with one page open. <span style="white-space:nowrap">liquid-rust</span> is faster when the picture behind the glass changes with every frame. <a href="{{repo}}/blob/main/docs/benchmark.md">The benchmark</a> has the method and the limits.</p>
+<section id="race">
+<h2>22 frames before Chrome finishes one</h2>
+<p>The same moving glass, slowed down 1,000 times. Every drop is a finished frame.</p>
+<div class="lanes">
+<div class="us" data-ms="0.2"><h3>Liquid Blood<small>0.20 ms a frame</small></h3><div class="track"><u></u></div><output>22</output></div>
+<div data-ms="1.69"><h3>liquid-rust 0.2.6<small>1.69 ms a frame</small></h3><div class="track"><u></u></div><output>2</output></div>
+<div data-ms="4.41"><h3>Chrome 159<small>4.41 ms a frame</small></h3><div class="track"><u></u></div><output>1</output></div>
+</div>
+<button id="again" class="act dim">Run it again</button>
+<h3 class="fill">And the memory they fill</h3>
+<div class="weigh"><p class="us"><i style="--d:49"></i><b>153 MB</b>Liquid Blood</p><p><i style="--d:67"></i><b>293 MB</b>liquid-rust</p><p><i style="--d:100"></i><b>648 MB</b>Chrome</p></div>
+<p class="small">Processor time and memory at 60 frames a second and 1206 by 2622 pixels, on a MacBook Pro with an M5 Pro. GPU time is about even for all three. Chrome's memory is a whole browser with one page open. <span class="one">liquid-rust</span> is faster when the picture behind the glass changes with every frame. <a href="{{repo}}/blob/main/docs/benchmark.md">The benchmark</a> has the method and the limits.</p>
 </section>
 
-<section id="use">
-<h2>Put it on anything</h2>
-<p>One switch turns any scene into one colour, or into clear glass over a picture of yours.</p>
-<figure><img src="/tones.png" width="1596" height="684" loading="lazy" alt="Seven icons in three rows over a colourful picture: in their own colours, all in red, and as clear glass"></figure>
-<ul class="where">
-<li><h3>Websites</h3><p>A PNG or an animated PNG in a plain image tag, with a see-through background.</p></li>
-<li><h3>Apps and app icons</h3><p>Every size drawn from the same scene, up to 1024 pixels and beyond.</p></li>
-<li><h3>Video</h3><p>A folder of frames for your editor.</p></li>
-</ul>
+<section id="film">
+<h2>The film</h2>
+<p>What happens when light meets something that will not let it go straight. 92 seconds, best with sound.</p>
+<div class="frame"><video data-src="/film.mp4" poster="/cover.webp" preload="none" playsinline width="1920" height="1080"></video><button aria-label="Play the film"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M8 4.6v14.8c0 .8.9 1.3 1.6.8l11-7.4c.6-.4.6-1.2 0-1.6l-11-7.4C8.9 3.3 8 3.8 8 4.6z"/></svg></button></div>
+<p class="small">It has fast-moving red light in it.</p>
 </section>
 
 <section id="install">
 <h2>Give it to your agent</h2>
 <p>Paste this into Claude Code, Codex, Cursor or Gemini CLI. It sets up the command, the skill and MCP.</p>
-<div style="margin-top:36px">{{setup}}</div>
+<div class="gap">{{setup}}</div>
 <p class="small">Then ask for something:</p>
 {{ask}}
 <p class="small">Or install it yourself. It runs on macOS on Apple silicon and on Linux.</p>
@@ -91,8 +109,9 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 {{faq}}
 </section>
 </main>
-<footer><div class="me"><p>Made by Mohamed Abaan<small>Also made <a href="https://hemoglyph.abaans.dev/">Hemoglyph</a>, 10,431 animated icons</small></p><a rel="me" href="https://x.com/mohamed_abaan"><small>X</small>@mohamed_abaan</a><a rel="me" href="https://www.instagram.com/mohamed_abaan/"><small>Instagram</small>@mohamed_abaan</a><a rel="me" href="https://www.linkedin.com/in/mohamed-abaan/"><small>LinkedIn</small>mohamed-abaan</a><a rel="me" href="https://www.behance.net/mohamedabaan"><small>Behance</small>mohamedabaan</a><a rel="me" href="https://github.com/Abaans"><small>GitHub</small>Abaans</a></div>
-<div class="end"><span>MIT licensed. Not connected with Apple.</span><a href="#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a><a href="{{repo}}/blob/main/docs/benchmark.md">Benchmark</a><a href="https://blood-lang.org">Blood</a></div></footer>
+<footer><canvas id="name" role="img" aria-label="Liquid Blood, written in glass over a ray of light"></canvas>
+<div class="me"><p>Made by Mohamed Abaan<small>Also made <a href="https://hemoglyph.abaans.dev/">Hemoglyph</a>, 10,431 animated icons. They work together.</small></p><a rel="me" href="https://x.com/mohamed_abaan"><small>X</small>@mohamed_abaan</a><a rel="me" href="https://www.instagram.com/mohamed_abaan/"><small>Instagram</small>@mohamed_abaan</a><a rel="me" href="https://www.linkedin.com/in/mohamed-abaan/"><small>LinkedIn</small>mohamed-abaan</a><a rel="me" href="https://www.behance.net/mohamedabaan"><small>Behance</small>mohamedabaan</a><a rel="me" href="https://github.com/Abaans"><small>GitHub</small>Abaans</a></div>
+<div class="end"><span>MIT licensed. Not connected with Apple. This page is written in <a href="https://blood-lang.org">Blood</a>, and the glass on it is live.</span><a href="#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a><a href="{{repo}}/blob/main/docs/benchmark.md">Benchmark</a></div></footer>
 "##
 
 pub const TWO: str = """

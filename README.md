@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://liquidblood.abaans.dev/"><b>Try it in your browser</b></a> ·
+  <a href="https://liquidblood.abaans.dev/#film">Watch the film</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/benchmark.md">Benchmark</a> ·
@@ -112,9 +113,9 @@ Most glass effects copy the screen, blur it in several passes, and bend the copy
 
 Every shape becomes a distance field once. Then one ray goes down through the stack for each pixel. Each sheet moves the ray, widens it, and colours what lies below. A wider ray reads softer edges from the sheets under it, so frost needs no blur pass and no picture in between. A ray skips every sheet that cannot reach it, so a small sheet on a large screen costs little.
 
-The shader is one file of ordinary Blood, [glass/shade.blood](glass/shade.blood). The processor runs it as it is. A small tool in this repository turns the same file into Metal for the GPU. The benchmark compares the two pictures, and they stay within one step in 255.
+The shader is one file of ordinary Blood, [glass/shade.blood](glass/shade.blood). The processor runs it as it is. A small tool in this repository turns the same file into Metal for the GPU. The benchmark compares the two pictures, and they stay within one step in 255. The same tool writes it for the browser too, so the [website](https://liquidblood.abaans.dev/) draws with this shader and not with an imitation.
 
-Two things are not Blood. About ten one-line maths helpers and the entry point of the GPU program are Metal text, kept in [lower/main.blood](lower/main.blood). And the build scripts are shell.
+Two things are not Blood. About ten one-line maths helpers and the entry points of the GPU programs are Metal and GLSL text, kept in [lower/main.blood](lower/main.blood). And the build scripts are shell.
 
 ## How fast
 

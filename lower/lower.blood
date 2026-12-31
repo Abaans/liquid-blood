@@ -1,4 +1,4 @@
-/// Blood to Metal, for the part of Blood a shader needs.
+/// Blood to Metal, and to the shading language of browsers, for the part of Blood a shader needs.
 ///
 /// Reads constants, flat structs and functions made of `let`, assignment, `if`, `while`, calls, methods, indexing and
 /// arithmetic. Anything else is refused with its line, so a shader cannot quietly mean two things.
@@ -12,7 +12,7 @@ enum Kind { Name, Number, Sign, End }
 @derive(Copy)
 struct Word { kind: Kind, from: u64, to: u64, line: u64, after_line: bool }
 
-struct Form { name: str, fields: Vec<str> }
+struct Form { name: str, fields: Vec<str>, types: Vec<str> }
 
 struct Reader {
     text: str
@@ -21,6 +21,14 @@ struct Reader {
     forms: Vec<Form> = []
     out: str = ""
     depth: u64 = 0
+    /// Browsers name every type, have no pointers and tell `1` from `1u`. So for them the reader keeps track of types.
+    web: bool = false
+    /// The first of two readings, when not every type is known yet.
+    first: bool = false
+    /// The type of the value read last, of every name in this function, and of what each function gives back.
+    of: str = ""
+    names: Map<str, str> = Map.new()
+    gives: Map<str, str> = Map.new()
 }
 
 fn is_name(c: u8) -> bool { c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') }
@@ -96,6 +104,7 @@ fn Reader.name(mut r: Reader) -> str fails { Refused } {
     // Words that are free in Blood and taken in Metal.
     match n {
         "half" | "short" | "float" | "uint" | "int" | "device" | "constant" | "kernel" | "auto" | "static" => "${n}_"
+        "sample" | "input" | "output" | "filter" | "common" | "active" | "flat" | "smooth" | "out" | "in" | "inout" if r.web => "${n}_"
         _ => n
     }
 }
@@ -123,7 +132,8 @@ fn Reader.type_name(mut r: Reader) -> str fails { Refused } {
     if r.eat("[") {
         let of = r.type_name()?
         r.want("]")?
-        return "device const $of *"
+        // A browser reads a buffer by a function, so a slice is no value there. The mark keeps it out of calls.
+        return if r.web { "[$of" } else { "device const $of *" }
     }
     let n = r.name()?
     match n {
@@ -137,7 +147,7 @@ fn Reader.type_name(mut r: Reader) -> str fails { Refused } {
             r.want(",")?
             r.want("4")?
             r.want(">")?
-            "float4"
+            if r.web { "vec4" } else { "float4" }
         }
         "u64" => fail r.refuse("a shader has no u64")
         _ => n
@@ -147,12 +157,64 @@ fn Reader.type_name(mut r: Reader) -> str fails { Refused } {
 /// Lowers one file. `entry` is Metal text put after it.
 pub fn metal(text: str, before: str, entry: str) -> str fails { Refused } {
     let r = Reader { text: text.clone(), words: cut(text)? }
-    // Metal reads from the top, Blood does not. So shapes come first, then the name of every function, then the functions.
+    let (shapes, heads) = r.whole([])?
+    "$before$shapes$heads${r.out}$entry"
+}
+
+/// The same for a browser. `given` names functions the text around it has already.
+pub fn web(text: str, before: str, entry: str, given: [str]) -> str fails { Refused } {
+    // Once to learn what every shape holds and every function gives, and once to write it down.
+    let first = Reader { text: text.clone(), words: cut(text)?, web: true, first: true }
+    for (n, t) in WEB { first.gives.insert(n.clone(), t.clone()) }
+    let _ = first.whole([])?
+    let r = Reader { text: text.clone(), words: cut(text)?, web: true, gives: first.gives.clone(), forms: first.forms.clone() }
+    let (shapes, heads) = r.whole(given)?
+    "$before$shapes${loaders(r.forms)}$heads${r.out}$entry"
+}
+
+fn is_plain(f: Form) -> bool {
+    for t in f.types { if t != "float" && t != "uint" { return false } }
+    true
+}
+
+/// How a browser reads a shape of plain numbers: a row of a picture of raw bits, four numbers to a pixel.
+fn loaders(forms: [Form]) -> str {
+    let out = ""
+    for f in forms {
+        if !is_plain(f) { continue }
+        out.push("${f.name} ${f.name}_row(int row) {\n")
+        for i in 0..(f.fields.len() + 3) / 4 { out.push("    uvec4 t$i = texelFetch(rows, ivec2($i, row), 0);\n") }
+        let all = [if f.types[i] == "uint" { "t${i / 4}[${i % 4}]" } else { "uintBitsToFloat(t${i / 4}[${i % 4}])" } for i in 0..f.fields.len()]
+        out.push("    return ${f.name}(${std.text.join(all, ", ")});\n}\n")
+    }
+    out
+}
+
+/// The other half of `loaders`: Blood that writes those rows, `room` numbers long each.
+pub fn packers(text: str, room: u64) -> str fails { Refused } {
+    let r = Reader { text: text.clone(), words: cut(text)?, web: true, first: true }
+    let _ = r.whole([])?
+    let out = ""
+    for f in r.forms {
+        if !is_plain(f) { continue }
+        out.push("\npub fn pack_${std.text.ascii_lower_str(f.name)}(mut out: std.bytes.Bytes, p: liquid.${f.name}) {\n")
+        for i in 0..f.fields.len() { out.push("    out.push_u32_le(${if f.types[i] == "uint" { "p.${f.fields[i]}" } else { "std.f32.to_bits(p.${f.fields[i]})" }})\n") }
+        out.push("    for _ in ${f.fields.len()}..$room { out.push_u32_le(0) }\n}\n")
+    }
+    out
+}
+
+/// What the words of a shader give back.
+const WEB: [(str, str); 8] = [("light", "vec4"), ("even", "vec4"), ("blend", "vec4"), ("lane", "float"), ("mix", "float"), ("least", "float"), ("most", "float"), ("within", "float")]
+
+fn Reader.whole(mut r: Reader, given: [str]) -> (str, str) fails { Refused } {
+    // Shaders read from the top, Blood does not. So shapes come first, then the name of every function, then the functions.
     let shapes = ""
     let heads = ""
     while r.kind() != .End {
         if r.eat("namespace") {
             let _ = r.name()?
+            while r.eat(".") { let _ = r.name()? }
             continue
         }
         while r.eat("@") {
@@ -166,16 +228,24 @@ pub fn metal(text: str, before: str, entry: str) -> str fails { Refused } {
             let t = r.type_name()?
             r.want("=")?
             let v = r.sum(0)?
-            shapes.push("constant $t $n = $v;\n")
+            shapes.push(if r.web { "const $t $n = $v;\n" } else { "constant $t $n = $v;\n" })
+            r.gives.insert(n, t)
         } else if r.eat("struct") {
             r.form(mut shapes)?
         } else if r.eat("fn") {
+            let known = false
+            for g in given { known = known || r.is(g) }
+            let was = (r.out.clone(), heads.clone())
             r.function(mut heads)?
+            if known {
+                r.out = was.0
+                heads = was.1
+            }
         } else {
             fail r.refuse("expected a constant, a struct or a function, found `${r.word()}`")
         }
     }
-    "$before$shapes$heads${r.out}$entry"
+    (shapes, heads)
 }
 
 fn Reader.form(mut r: Reader, mut shapes: str) fails { Refused } {
@@ -183,6 +253,7 @@ fn Reader.form(mut r: Reader, mut shapes: str) fails { Refused } {
     r.want("{")?
     shapes.push("struct $name {\n")
     let fields: Vec<str> = []
+    let types: Vec<str> = []
     while !r.eat("}") {
         let _ = r.eat("pub")
         let f = r.name()?
@@ -193,25 +264,29 @@ fn Reader.form(mut r: Reader, mut shapes: str) fails { Refused } {
         let _ = r.eat(",")
         shapes.push("    $t $f;\n")
         fields.push(f)
+        types.push(t)
     }
     shapes.push("};\n")
-    r.forms.push(Form { name, fields })
+    if r.form_named(name).is_none() { r.forms.push(Form { name, fields, types }) }
 }
 
 fn Reader.function(mut r: Reader, mut heads: str) fails { Refused } {
     let name = r.name()?
+    r.names.clear()
     r.want("(")?
     let params: Vec<str> = []
     while !r.eat(")") {
         let p = r.name()?
         r.want(":")?
         let t = r.type_name()?
-        params.push("$t $p")
+        if !t.starts_with("[") { params.push("$t $p") }
+        r.names.insert(p, t)
         let _ = r.eat(",")
     }
     r.want("->")?
     let back = r.type_name()?
-    let head = "static $back $name(${std.text.join(params, ", ")})"
+    r.gives.insert(name.clone(), back.clone())
+    let head = "${if r.web { "" } else { "static " }}$back $name(${std.text.join(params, ", ")})"
     heads.push("$head;\n")
     r.say("$head {")
     r.block(true)?
@@ -235,6 +310,11 @@ fn Reader.line(mut r: Reader, gives: bool) fails { Refused } {
         let t = if r.eat(":") { r.type_name()? } else { "auto" }
         r.want("=")?
         let v = r.sum(0)?
+        if t == "auto" && r.web {
+            if r.of.is_empty() && !r.first { fail r.refuse("`$n` needs its type written down") }
+            t = r.of.clone()
+        }
+        r.names.insert(n.clone(), t.clone())
         r.say("$t $n = $v;")
         return
     }
@@ -319,7 +399,10 @@ fn Reader.sum(mut r: Reader, over: u64) -> str fails { Refused } {
         let s = strength(op)
         if s == 0 || s <= over || r.fresh() { break }
         let _ = r.take()
+        let of = r.of.clone()
         let right = r.sum(s)?
+        // Light times a number is light. A comparison is neither.
+        if s <= 3 { r.of = "bool" } else if of == "vec4" { r.of = of }
         left = "($left $op $right)"
     }
     left
@@ -344,17 +427,24 @@ fn Reader.part(mut r: Reader) -> str fails { Refused } {
         r.want("{")?
         let b = r.sum(0)?
         r.want("}")?
+        // An `if` with a type of its own reads the same either way round.
         v = "($c ? $a : $b)"
     } else if r.kind() == .Number {
         let n = r.take()
-        v = if n.contains(".") { "${n}f" } else { n }
+        r.of = if n.contains(".") { "float" } else { "uint" }
+        v = if n.contains(".") { "${n}f" } else if r.web { "${n}u" } else { n }
     } else {
         let n = r.name()?
+        // Another file of ours may use the words of the core by their full name.
+        if n == "liquid" && r.eat(".") { n = r.name()? }
         if r.is("(") && !r.fresh() {
             v = "$n(${r.args()?})"
+            r.of = r.gives.lookup(n) ?? ""
         } else if r.is("{") && r.form_named(n) is .Some(i) {
             v = r.filled(i)?
+            r.of = n
         } else {
+            r.of = r.names.lookup(n) ?? r.gives.lookup(n) ?? (if n == "true" || n == "false" { "bool" } else { "" })
             v = n
         }
     }
@@ -362,15 +452,22 @@ fn Reader.part(mut r: Reader) -> str fails { Refused } {
         if r.eat(".") {
             let m = r.name()?
             if r.is("(") {
+                let of = r.of.clone()
                 let more = r.args()?
-                v = method(m, v, more) ?? fail r.refuse("a shader has no `$m`")
+                r.of = match m { "to_f32" => "float", "to_u32" | "to_u64" => "uint", "to_i32" => "int", _ => of }
+                v = method(if r.web && m == "abs" { "same" } else { m }, v, more) ?? fail r.refuse("a shader has no `$m`")
             } else {
                 v = "$v.$m"
+                let of = ""
+                if r.form_named(r.of) is .Some(f) { for i in 0..r.forms[f].fields.len() { if r.forms[f].fields[i] == m { of = r.forms[f].types[i].clone() } } }
+                r.of = of
             }
         } else if r.eat("[") {
+            let of = r.of.clone()
             let i = r.sum(0)?
             r.want("]")?
-            v = "$v[$i]"
+            v = if r.web { "${v}_at($i)" } else { "$v[$i]" }
+            r.of = if of.len() > 1 { of[1..of.len()].clone() } else { "" }
         } else {
             break
         }
@@ -384,6 +481,7 @@ fn method(m: str, on: str, more: str) -> Option<str> {
         "to_u32" | "to_u64" => "uint"
         "to_i32" => "int"
         "abs" => "fabs"
+        "same" => "abs"
         "sqrt" | "floor" | "ceil" | "exp" | "log2" | "sin" | "cos" | "pow" | "fract" => m
         _ => return .None
     }
@@ -394,7 +492,9 @@ fn Reader.args(mut r: Reader) -> str fails { Refused } {
     r.want("(")?
     let out: Vec<str> = []
     while !r.eat(")") {
-        out.push(r.sum(0)?)
+        r.of = ""
+        let v = r.sum(0)?
+        if !r.of.starts_with("[") { out.push(v) }
         let _ = r.eat(",")
     }
     std.text.join(out, ", ")
@@ -430,5 +530,5 @@ fn Reader.filled(mut r: Reader, form: u64) -> str fails { Refused } {
         let .Some(v) = got[i].clone() else { fail r.refuse("`$name` needs `${fields[i]}` here") }
         out.push(v)
     }
-    "$name{${std.text.join(out, ", ")}}"
+    if r.web { "$name(${std.text.join(out, ", ")})" } else { "$name{${std.text.join(out, ", ")}}" }
 }

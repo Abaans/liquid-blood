@@ -1,0 +1,416 @@
+/// The drop at the top of the page, traced one ray for each pixel: a ball of liquid glass in front of a red light, with one
+/// ray of white light running through it.
+///
+/// The graphics chip runs this file after `lower --web`. The processor runs it too, to work out where the white ray goes, so
+/// both always agree on where the glass is. `drop.blood` fills `data`.
+namespace liquid.web
+
+/// Where the balls and the pieces start in `data`, and how many entries one piece takes.
+pub const BALLS: u32 = 12
+pub const PIECES: u32 = 40
+pub const PIECE: u32 = 10
+const GLASS_BENDS: f32 = 1.45
+
+fn dot3(a: simd<f32, 4>, b: simd<f32, 4>) -> f32 { liquid.lane(a, 0) * liquid.lane(b, 0) + liquid.lane(a, 1) * liquid.lane(b, 1) + liquid.lane(a, 2) * liquid.lane(b, 2) }
+fn long3(a: simd<f32, 4>) -> f32 { dot3(a, a).sqrt() }
+fn unit3(a: simd<f32, 4>) -> simd<f32, 4> { a * liquid.even(1.0 / liquid.most(long3(a), 0.000001)) }
+fn bell(x: f32) -> f32 { (0.0 - x * x).exp() }
+fn soft(x: f32, lo: f32, hi: f32) -> f32 {
+    let t = liquid.within((x - lo) / (hi - lo), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// All of them, for `far_at`.
+pub const ALL: u32 = 4294967295
+
+/// Which balls a straight ray can feel at all, one bit for each. The rest never slow it down.
+pub fn along_ray(data: [simd<f32, 4>], o: simd<f32, 4>, d: simd<f32, 4>) -> u32 {
+    let count = liquid.lane(data[3], 0).to_u32()
+    let more = liquid.lane(data[3], 2) + 0.012
+    let found: u32 = 0
+    let bit: u32 = 1
+    let i: u32 = 0
+    while i < count {
+        let b = data[(BALLS + i).to_u64()]
+        let to = b - o
+        let far = dot3(to, d)
+        let r = liquid.lane(b, 3) + more
+        if r > 0.0 && dot3(to, to) - far * far < r * r { found = found + bit }
+        bit = bit + bit
+        i = i + 1
+    }
+    found
+}
+
+/// How far a point is from the liquid, below 0 inside it. `which` says what counts, from `along_ray`.
+pub fn far_at(data: [simd<f32, 4>], which: u32, p: simd<f32, 4>) -> f32 {
+    let shape = data[3]
+    let near: f32 = 1000.0
+    let i: u32 = 0
+    let count = liquid.lane(shape, 0).to_u32()
+    let k = liquid.lane(shape, 2)
+    let left = which
+    while i < count && left > 0 {
+        if left % 2 == 1 {
+            let b = data[(BALLS + i).to_u64()]
+            let d = long3(p - b) - liquid.lane(b, 3)
+            let h = liquid.most(k - (near - d).abs(), 0.0)
+            near = liquid.least(near, d) - h * h * 0.25 / k
+        }
+        left = left / 2
+        i = i + 1
+    }
+    let sheet = data[9]
+    if liquid.lane(sheet, 0) > 0.0 {
+        let x = liquid.lane(p, 0) - liquid.lane(sheet, 1)
+        let y = liquid.lane(p, 1) - liquid.lane(sheet, 2)
+        let flat_out = liquid.most((x * x + y * y).sqrt() - liquid.lane(sheet, 0), 0.0)
+        let z = liquid.lane(p, 2)
+        let d = (flat_out * flat_out + z * z).sqrt() - liquid.lane(sheet, 3)
+        let h = liquid.most(k - (near - d).abs(), 0.0)
+        near = liquid.least(near, d) - h * h * 0.25 / k
+    }
+    let t = liquid.lane(data[0], 2)
+    near + liquid.lane(data[10], 2) * (liquid.lane(p, 0) * 4.1 + t * 1.1).sin() * (liquid.lane(p, 1) * 3.6 - t * 0.9).sin()
+}
+
+/// Straight out of the glass.
+pub fn out_of(data: [simd<f32, 4>], which: u32, p: simd<f32, 4>) -> simd<f32, 4> {
+    let h: f32 = 0.0015
+    let a = liquid.light(1.0, -1.0, -1.0, 0.0)
+    let b = liquid.light(-1.0, -1.0, 1.0, 0.0)
+    let c = liquid.light(-1.0, 1.0, -1.0, 0.0)
+    let d = liquid.light(1.0, 1.0, 1.0, 0.0)
+    let s = liquid.even(h)
+    unit3(a * liquid.even(far_at(data, which, p + a * s)) + b * liquid.even(far_at(data, which, p + b * s)) + c * liquid.even(far_at(data, which, p + c * s)) + d * liquid.even(far_at(data, which, p + d * s)))
+}
+
+/// Where a ray goes into one broken piece and where it leaves, then the cut it met at each end: 0 is the round side.
+/// It leaves before it enters when it misses.
+fn through_piece(data: [simd<f32, 4>], at: u32, o: simd<f32, 4>, d: simd<f32, 4>) -> simd<f32, 4> {
+    let miss = liquid.light(1.0, -1.0, 0.0, 0.0)
+    let place = data[at.to_u64()]
+    let q = o - place
+    let near = dot3(q, d)
+    let more = liquid.lane(place, 3)
+    if dot3(q, q) - near * near > more * more { return miss }
+    let ax = data[(at + 1).to_u64()]
+    let ay = data[(at + 2).to_u64()]
+    let az = data[(at + 3).to_u64()]
+    let from = liquid.light(dot3(ax, q) + liquid.lane(ax, 3), dot3(ay, q) + liquid.lane(ay, 3), dot3(az, q) + liquid.lane(az, 3), 0.0)
+    let to = liquid.light(dot3(ax, d), dot3(ay, d), dot3(az, d), 0.0)
+    let round = liquid.lane(data[3], 3)
+    let b = dot3(from, to)
+    let k = b * b - dot3(from, from) + round * round
+    if k <= 0.0 { return miss }
+    let enter = 0.0 - b - k.sqrt()
+    let leave = 0.0 - b + k.sqrt()
+    let first: f32 = 0.0
+    let last: f32 = 0.0
+    let c: u32 = 4
+    while c < PIECE {
+        let cut_ = data[(at + c).to_u64()]
+        let slope = dot3(cut_, to)
+        let room_ = liquid.lane(cut_, 3) - dot3(cut_, from)
+        if slope.abs() < 0.000001 {
+            if room_ < 0.0 { return miss }
+        } else {
+            let t = room_ / slope
+            if slope < 0.0 && t > enter {
+                enter = t
+                first = c.to_f32()
+            }
+            if slope > 0.0 && t < leave {
+                leave = t
+                last = c.to_f32()
+            }
+        }
+        c = c + 1
+    }
+    liquid.light(enter, leave, first, last)
+}
+
+/// Straight out of a piece at a point of one of its sides.
+fn side_of(data: [simd<f32, 4>], at: u32, side: f32, p: simd<f32, 4>) -> simd<f32, 4> {
+    let ax = data[(at + 1).to_u64()]
+    let ay = data[(at + 2).to_u64()]
+    let az = data[(at + 3).to_u64()]
+    let q = p - data[at.to_u64()]
+    let n = liquid.light(dot3(ax, q) + liquid.lane(ax, 3), dot3(ay, q) + liquid.lane(ay, 3), dot3(az, q) + liquid.lane(az, 3), 0.0)
+    if side > 0.5 { n = data[(at + side.to_u32()).to_u64()] }
+    unit3(ax * liquid.even(liquid.lane(n, 0)) + ay * liquid.even(liquid.lane(n, 1)) + az * liquid.even(liquid.lane(n, 2)))
+}
+
+/// Snell's law. `eta` is how fast light is after the surface against before it. All 0 when no light gets through.
+pub fn turned(d: simd<f32, 4>, n: simd<f32, 4>, eta: f32) -> simd<f32, 4> {
+    let c = 0.0 - dot3(d, n)
+    let k = 1.0 - eta * eta * (1.0 - c * c)
+    if k < 0.0 { return liquid.even(0.0) }
+    d * liquid.even(eta) + n * liquid.even(eta * c - k.sqrt())
+}
+
+pub fn mirrored(d: simd<f32, 4>, n: simd<f32, 4>) -> simd<f32, 4> { d - n * liquid.even(2.0 * dot3(d, n)) }
+
+/// 0 is red, 1 is violet.
+fn rainbow(s: f32) -> simd<f32, 4> {
+    liquid.light(bell((s - 0.06) / 0.27) + 0.42 * bell((s - 1.0) / 0.17), 0.86 * bell((s - 0.42) / 0.2), 1.15 * bell((s - 0.8) / 0.2), 0.0)
+}
+
+/// Light between a red edge and a violet one, both starting near each other. `run` is how far along the ray has come.
+fn spread(p: simd<f32, 4>, red: simd<f32, 4>, violet: simd<f32, 4>, begun: f32, run: f32) -> simd<f32, 4> {
+    let x = liquid.lane(p, 0)
+    let y = liquid.lane(p, 1)
+    let rx = liquid.lane(red, 2)
+    let ry = liquid.lane(red, 3)
+    let along = (x - liquid.lane(red, 0)) * rx + (y - liquid.lane(red, 1)) * ry
+    if along < 0.0 || begun + along > run { return liquid.even(0.0) }
+    let a = rx * (y - liquid.lane(red, 1)) - ry * (x - liquid.lane(red, 0))
+    let b = liquid.lane(violet, 2) * (y - liquid.lane(violet, 1)) - liquid.lane(violet, 3) * (x - liquid.lane(violet, 0))
+    let wide = (a - b).abs()
+    let half_ = liquid.most(wide * 0.5, 0.0065)
+    let mid = (a + b) * 0.5
+    let s = if a > b { 0.5 + mid / (2.0 * half_) } else { 0.5 - mid / (2.0 * half_) }
+    let u = mid / half_
+    let core = (0.0 - u * u * u * u).exp() * (0.0065 / half_ * 0.7 + 0.3)
+    let color = liquid.blend(liquid.light(1.0, 0.94, 0.88, 0.0), rainbow(s), soft(wide, 0.004, 0.03))
+    let halo = (0.5 * bell(mid / (half_ + 0.022)) + 0.09 * bell(mid / (half_ + 0.09))) * soft(along, 0.0, 0.16)
+    color * liquid.even(core * 3.4) + liquid.light(0.32, 0.12, 0.10, 0.0) * liquid.even(halo * 0.3)
+}
+
+/// The light of the white ray at a point of the upright plane it runs in.
+fn ray_light(data: [simd<f32, 4>], p: simd<f32, 4>, inside: bool) -> simd<f32, 4> {
+    let power = liquid.lane(data[8], 2)
+    if power <= 0.0 { return liquid.even(0.0) }
+    let first = data[4]
+    let x = liquid.lane(p, 0)
+    let run = liquid.lane(data[10], 3)
+    let left = 0.0 - liquid.lane(data[1], 3)
+    let hit = liquid.lane(first, 3) > 0.5
+    let met = liquid.lane(first, 0) - left
+    if inside {
+        if !hit { return liquid.even(0.0) }
+        let inner = data[5]
+        let a = liquid.light(liquid.lane(first, 0), liquid.lane(first, 1), liquid.lane(inner, 0), liquid.lane(inner, 1))
+        let b = liquid.light(liquid.lane(first, 0), liquid.lane(first, 1), liquid.lane(inner, 2), liquid.lane(inner, 3))
+        return spread(p, a, b, met, run) * liquid.even(power)
+    }
+    let sum = liquid.even(0.0)
+    if !hit || x < liquid.lane(first, 0) {
+        let d = liquid.lane(p, 1) - liquid.lane(first, 2)
+        // The front of the ray glares. Its halo ends softly at the glass.
+        let on = 1.0 - soft(x - left, run - 0.03, run)
+        let front = run - (x - left)
+        let near = if hit { soft(liquid.lane(first, 0) - x, 0.0, 0.16) } else { 1.0 }
+        let line = 3.8 * bell(d / 0.0046) + (0.13 * bell(d / 0.015) + 0.022 * bell(d / 0.036) + 0.006 * bell(d / 0.085)) * near + 0.9 * bell(front / 0.07) * bell(d / 0.02)
+        sum = liquid.light(1.0, 0.93, 0.87, 0.0) * liquid.even(line * on)
+    }
+    if hit { sum = sum + spread(p, data[6], data[7], met + 0.6, run) }
+    sum * liquid.even(power)
+}
+
+/// What a ray meets that has left the glass: the red light on the back wall, or the wet black floor with that light in it.
+fn room(data: [simd<f32, 4>], o: simd<f32, 4>, d: simd<f32, 4>) -> simd<f32, 4> {
+    let glow = liquid.lane(data[8], 0)
+    let floor_y = liquid.lane(data[8], 1)
+    let dz = liquid.most(liquid.lane(d, 2), 0.0001)
+    let sum = liquid.even(0.0)
+    let ox = liquid.lane(o, 0)
+    let oy = liquid.lane(o, 1)
+    let oz = liquid.lane(o, 2)
+    let dx = liquid.lane(d, 0)
+    let dy = liquid.lane(d, 1)
+    let power: f32 = 1.0
+    let spread_out: f32 = 1.0
+    let down = (floor_y - oy) / liquid.least(dy, -0.0001)
+    if dy < 0.0 && oz + down * dz < 2.6 {
+        // On the floor.
+        ox = ox + dx * down
+        oy = floor_y
+        oz = oz + down * dz
+        dy = 0.0 - dy
+        // A wet floor is a mirror far away and nearly black up close.
+        let away = soft(oz, -3.2, 2.6)
+        power = 0.03 + 0.8 * away * away * away * away
+        spread_out = 1.0 + 0.5 * (1.0 - away)
+        let c = data[11]
+        let cx = ox - liquid.lane(c, 0)
+        let cz = oz - 0.1
+        let ring = (cx * cx + cz * cz * 0.8).sqrt()
+        let pool = bell(ring / 0.5) * 0.1 + bell((ring - 0.42) / 0.05) * 0.05 + bell((cx - 0.12) / 0.09) * bell(cz / 0.1) * 0.9 + bell((cx - 0.04) / 0.05) * bell((cz + 0.8) / 0.55) * 0.3
+        sum = liquid.light(1.0, 0.055, 0.06, 0.0) * liquid.even(pool * liquid.lane(c, 1))
+        // The colours land.
+        let from = liquid.lane(c, 2)
+        let to = liquid.lane(c, 3)
+        let w = (to - from).abs()
+        if w > 0.0001 {
+            let s = (ox - from) / (to - from)
+            let z = oz + 0.02
+            let streak = if z < 0.0 { bell(z / 1.1) * 0.12 } else { 0.0 }
+            let t = (s - 0.5) * liquid.least(1.0, 1.0 / (1.0 + z.abs() * 1.6)) + 0.5
+            sum = sum + rainbow(t) * liquid.even(soft(t, -0.3, 0.05) * (1.0 - soft(t, 0.95, 1.3)) * (bell(z / 0.03) * 2.2 + streak) * liquid.lane(data[8], 2) * liquid.lane(data[2], 3))
+        }
+    }
+    if liquid.lane(d, 2) <= 0.0 { return sum }
+    let t = (2.6 - oz) / dz
+    let wx = (ox + dx * t - liquid.lane(data[2], 0)).abs() / spread_out
+    let wy = (oy + dy * t - 0.25).abs() / spread_out
+    let box_ = (1.0 - soft(wx, 0.5, 2.6)) * (1.0 - soft(wy, 0.35, 1.75))
+    let red = box_ * box_ * glow * power
+    sum + liquid.light(0.52 * red, 0.0035 * red, 0.005 * red, 0.0)
+}
+
+/// Long lamps behind the eye. They show only as reflections, and draw the thin white curves on the glass.
+fn lamps(d: simd<f32, 4>) -> f32 {
+    let z = 0.0 - liquid.lane(d, 2)
+    if z < 0.02 { return 0.0 }
+    let u = liquid.lane(d, 0) / z
+    let v = liquid.lane(d, 1) / z
+    let side = (1.0 - soft((u + 1.35).abs(), 0.05, 0.1)) * (1.0 - soft((v - 0.1).abs(), 0.9, 1.5))
+    let other = (1.0 - soft((u - 1.9).abs(), 0.03, 0.09)) * (1.0 - soft((v + 0.2).abs(), 0.8, 1.5))
+    let above = (1.0 - soft((v - 1.7).abs(), 0.06, 0.16)) * (1.0 - soft((u - 0.2).abs(), 0.5, 1.2))
+    side * 9.0 + other * 6.0 + above * 11.0
+}
+
+/// Where a ray comes into a box and where it leaves, along one axis.
+fn slab(from: f32, slope: f32, half_: f32) -> simd<f32, 4> {
+    let safe = if slope.abs() < 0.00001 { 0.00001 } else { slope }
+    let a = (0.0 - half_ - from) / safe
+    let b = (half_ - from) / safe
+    liquid.light(liquid.least(a, b), liquid.most(a, b), 0.0, 0.0)
+}
+
+/// The light one pixel gets.
+pub fn light_pixel(data: [simd<f32, 4>], px: f32, py: f32) -> simd<f32, 4> {
+    let frame = data[0]
+    let high = liquid.lane(frame, 1)
+    let x = (px * 2.0 - liquid.lane(frame, 0)) / high
+    let y = 1.0 - py * 2.0 / high
+    let eye = liquid.light(0.0, 0.0, -5.0, 0.0)
+    let o = eye
+    let d = unit3(liquid.light(x, y, 5.0, 0.0))
+    let sum = liquid.even(0.0)
+    let through = liquid.even(1.0)
+    let broken = liquid.lane(data[3], 1) > 0.5
+    let hold = data[2]
+    let middle = liquid.light(liquid.lane(hold, 0), liquid.lane(hold, 1), 0.0, 0.0)
+    let leg: u32 = 0
+    while leg < 3 {
+        // Straight past everything, most of the time: past the box around the glass, or past every part of it.
+        let which: u32 = 0
+        let hit = false
+        let p = o
+        let half_ = data[1]
+        let ax = slab(liquid.lane(o, 0) - liquid.lane(middle, 0), liquid.lane(d, 0), liquid.lane(half_, 0))
+        let ay = slab(liquid.lane(o, 1) - liquid.lane(middle, 1), liquid.lane(d, 1), liquid.lane(half_, 1))
+        let az = slab(liquid.lane(o, 2), liquid.lane(d, 2), liquid.lane(half_, 2))
+        let t = liquid.most(liquid.most(liquid.lane(ax, 0), liquid.lane(ay, 0)), liquid.most(liquid.lane(az, 0), 0.0))
+        let last = liquid.least(liquid.least(liquid.lane(ax, 1), liquid.lane(ay, 1)), liquid.lane(az, 1))
+        let piece: u32 = 0
+        let side: f32 = 0.0
+        if t < last && broken {
+            // Flat cuts and one round side: each piece can be met exactly, without feeling the way.
+            let best: f32 = 1000.0
+            let i: u32 = 0
+            let count = liquid.lane(data[3], 1).to_u32()
+            while i < count {
+                let met = through_piece(data, PIECES + i * PIECE, o, d)
+                let begin = liquid.most(liquid.lane(met, 0), 0.0)
+                if liquid.lane(met, 1) > begin + 0.0005 && begin < best {
+                    best = begin
+                    piece = PIECES + i * PIECE
+                    side = liquid.lane(met, 2)
+                    hit = true
+                }
+                i = i + 1
+            }
+            if hit { p = o + d * liquid.even(best) }
+        }
+        if t < last && !broken { which = along_ray(data, o, d) }
+        if which > 0 || (t < last && !broken && liquid.lane(data[9], 0) > 0.0) {
+            let step: u32 = 0
+            while step < 56 && t < last {
+                p = o + d * liquid.even(t)
+                let f = far_at(data, which, p)
+                if f < 0.0012 {
+                    hit = true
+                    step = 100
+                }
+                t = t + f * 0.94
+                step = step + 1
+            }
+        }
+        if hit {
+            if liquid.lane(o, 2) < 0.0 && liquid.lane(p, 2) > 0.0 {
+                sum = sum + through * ray_light(data, o + d * liquid.even((0.0 - liquid.lane(o, 2)) / liquid.lane(d, 2)), false)
+            }
+            let n = if broken { side_of(data, piece, side, p) } else { out_of(data, which, p) }
+            let facing = liquid.within(0.0 - dot3(d, n), 0.0, 1.0)
+            let edge = 1.0 - facing
+            let shine = 0.034 + 0.966 * edge * edge * edge * edge * edge
+            let r = mirrored(d, n)
+            let seen = lamps(r)
+            sum = sum + through * (liquid.light(seen, seen * 0.95, seen * 0.92, 0.0) + room(data, p, r)) * liquid.even(shine)
+            if broken { sum = sum + through * liquid.light(0.11, 0.004, 0.005, 0.0) * liquid.even(facing * facing) }
+            through = through * liquid.even(1.0 - shine)
+            // Inside. Light may bounce once before it gets out.
+            let e = turned(d, n, 1.0 / GLASS_BENDS)
+            let q = p - n * liquid.even(0.006)
+            let bounce: u32 = 0
+            while bounce < 2 {
+                let s: f32 = 0.0
+                let w = q
+                let m = q
+                if broken {
+                    let met = through_piece(data, piece, q, e)
+                    s = liquid.most(liquid.lane(met, 1), 0.0)
+                    w = q + e * liquid.even(s)
+                    m = side_of(data, piece, liquid.lane(met, 3), w) * liquid.even(-1.0)
+                } else {
+                    let inner = along_ray(data, q, unit3(e))
+                    let step: u32 = 0
+                    while step < 34 {
+                        w = q + e * liquid.even(s)
+                        let f = 0.0 - far_at(data, inner, w)
+                        if f < 0.0008 { step = 100 }
+                        s = s + liquid.most(f * 0.95, 0.003)
+                        step = step + 1
+                    }
+                    m = out_of(data, inner, w) * liquid.even(-1.0)
+                }
+                let z0 = liquid.lane(q, 2)
+                let z1 = liquid.lane(w, 2)
+                if z0 * z1 < 0.0 && bounce == 0 { sum = sum + through * ray_light(data, q + (w - q) * liquid.even(z0 / (z0 - z1)), true) }
+                through = through * liquid.light((0.0 - s * 0.10).exp(), (0.0 - s * 1.5).exp(), (0.0 - s * 1.4).exp(), 0.0)
+                let gone = turned(e, m, GLASS_BENDS)
+                if dot3(gone, gone) > 0.1 {
+                    e = gone
+                    q = w - m * liquid.even(0.008)
+                    bounce = 10
+                } else {
+                    e = mirrored(e, m)
+                    q = w + m * liquid.even(0.006)
+                    bounce = bounce + 1
+                }
+            }
+            if bounce < 10 {
+                // Caught inside: it stays dark, as thick glass does at its edge.
+                through = through * liquid.even(0.25)
+                // Broken glass has faces everywhere, so some light always finds a way.
+                if broken { sum = sum + through * liquid.light(0.85, 0.02, 0.025, 0.0) * liquid.even(liquid.lane(data[8], 0)) }
+            }
+            o = q
+            d = unit3(e)
+            leg = leg + 1
+        } else {
+            leg = 10
+        }
+    }
+    if liquid.lane(o, 2) < 0.0 && liquid.lane(d, 2) > 0.0001 {
+        sum = sum + through * ray_light(data, o + d * liquid.even((0.0 - liquid.lane(o, 2)) / liquid.lane(d, 2)), false)
+    }
+    sum = sum + through * room(data, o, d)
+    // Bright light goes white slowly, the way film does. A little grain hides the steps between dark reds.
+    let speck = (px * 12.9898 + py * 78.233).sin() * 43758.547
+    let grain = (speck - speck.floor() - 0.5) / 160.0
+    liquid.light(1.0 - (0.0 - liquid.lane(sum, 0) * 1.35).exp() + grain, 1.0 - (0.0 - liquid.lane(sum, 1) * 1.35).exp() + grain * 0.4, 1.0 - (0.0 - liquid.lane(sum, 2) * 1.35).exp() + grain * 0.4, 1.0)
+}

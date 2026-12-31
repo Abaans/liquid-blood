@@ -13,6 +13,11 @@ test "plain code becomes Metal" {
     assert(out.contains("float half_(float a, float b)") && out.contains("0.5f") && !out.contains("let "))
 }
 
+test "plain code becomes a browser shader" {
+    let out = web("namespace x\npub fn half(a: f32, b: u32) -> f32 {\n    let c = a * 0.5\n    if b > 1 { c } else { a }\n}\n", "", "", [])?
+    assert(out.contains("float a, uint b)") && out.contains("(b > 1u)") && !out.contains("let "))
+}
+
 test "a function may stand before the one it calls" {
     let out = made("pub fn a(x: f32) -> f32 { b(x) }\npub fn b(x: f32) -> f32 { x }")?
     assert(out.find("float b(float x);")? < out.find("return b(x)")?)

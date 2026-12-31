@@ -1,5 +1,5 @@
-/// What the page may call. Every worker holds a stage of its own and draws some of the rows, so the page uses all cores
-/// and never waits. Text goes back in two steps: a call says how long it is, and `glass_said` copies it out.
+/// What the page may call. All that moves is worked out here, and packed the way the shaders read it. The graphics chip
+/// draws. Text goes back in two steps: a call says how long it is, and `glass_said` copies it out.
 namespace liquid.web
 
 pub struct Stage {
@@ -7,11 +7,6 @@ pub struct Stage {
     scene: liquid.Scene = liquid.Scene {}
     tone: liquid.Tone = .Own
     said: str = ""
-    /// The part of the canvas the picture shows. 0 for `unit` shows all of it.
-    x: f64 = 0.0
-    y: f64 = 0.0
-    unit: f64 = 0.0
-    pool: Pool = Pool {}
 }
 
 @export("glass_new")
@@ -65,41 +60,11 @@ pub fn glass_shape(stage: u64) -> f64 {
     k
 }
 
-/// Moves a sheet from where it was written.
-@export("glass_put")
-pub fn glass_put(stage: u64, sheet: u32, x: f64, y: f64, grow: f64) {
-    let s = std.hot.box_take<Stage>(stage)
-    let i = sheet.to_u64()
-    if i < s.plan.sheets.len() {
-        s.plan.sheets[i].x = x
-        s.plan.sheets[i].y = y
-        s.plan.sheets[i].scale = grow
-    }
-    std.hot.box_put(stage, move s)
-}
-
 /// 0 for its own colours, 1 for the one colour given, 2 for clear glass.
 @export("glass_tone")
 pub fn glass_tone(stage: u64, kind: u32, r: f32, g: f32, b: f32) {
     let s = std.hot.box_take<Stage>(stage)
     s.tone = match kind { 1 => .One([liquid.from_screen(r), liquid.from_screen(g), liquid.from_screen(b)]), 2 => .Clear, _ => .Own }
-    std.hot.box_put(stage, move s)
-}
-
-/// Puts a picture behind the glass.
-@export("glass_behind")
-pub fn glass_behind(stage: u64, px: [u8], wide: u32, high: u32) {
-    let s = std.hot.box_take<Stage>(stage)
-    provide { std.tasks.PoolTasks } { s.scene.behind(liquid.Picture { wide: wide.to_u64(), high: high.to_u64(), px: px.to_vec() }) }
-    std.hot.box_put(stage, move s)
-}
-
-@export("glass_view")
-pub fn glass_view(stage: u64, x: f64, y: f64, unit: f64) {
-    let s = std.hot.box_take<Stage>(stage)
-    s.x = x
-    s.y = y
-    s.unit = unit
     std.hot.box_put(stage, move s)
 }
 
@@ -109,55 +74,146 @@ pub fn glass_pose(stage: u64, time: f64, wide: u32) {
     let s = std.hot.box_take<Stage>(stage)
     s.plan.pose(mut s.scene, time, wide.to_u64())
     s.scene.tone(s.tone, 0)
-    if s.unit > 0.0 {
-        s.scene.view.unit = s.unit.to_f32()
-        s.scene.view.x = s.x.to_f32()
-        s.scene.view.y = s.y.to_f32()
+    std.hot.box_put(stage, move s)
+}
+
+@export("drop_new")
+pub fn drop_new() -> u64 {
+    match std.hot.try_box_new(Drop {}) {
+        .Ok(h) => h
+        .Err(_) => 0
     }
-    std.hot.box_put(stage, move s)
 }
 
-/// Draws rows from `y` on, as many as fit in `out`.
-@export("glass_rows")
-pub fn glass_rows(stage: u64, mut out: [u8], wide: u32, y: u32) {
-    let s = std.hot.box_take<Stage>(stage)
-    let w = wide.to_u64() * 4
-    for i in 0..(if w == 0 { 0 } else { out.len() / w }) { s.scene.row(y.to_u64() + i, mut out[i * w..(i + 1) * w]) }
-    std.hot.box_put(stage, move s)
+/// Moves the drop on by `dt` seconds. `holds` is 0 with no pointer, 1 with one near and 2 while it holds the drop.
+@export("drop_step")
+pub fn drop_step(drop: u64, dt: f64, wide: f64, high: f64, scrolled: f64, x: f64, y: f64, holds: u32, calm: u32) {
+    let d = std.hot.box_take<Drop>(drop)
+    d.step(dt, Hand { wide, high, scrolled, x, y, holds, calm })
+    std.hot.box_put(drop, move d)
 }
 
-/// Fills the canvas with drops, for a picture `size` pixels long. Says how many there are.
-@export("glass_pool")
-pub fn glass_pool(stage: u64, wide: f64, high: f64, size: u32) -> u32 {
+/// Copies out what `light_pixel` reads.
+@export("drop_data")
+pub fn drop_data(drop: u64, mut out: [u8]) {
+    let d = std.hot.box_take<Drop>(drop)
+    let b = std.bytes.Bytes.new()
+    for v in d.data { for i in 0..4u64 { b.push_u32_le(std.f32.to_bits(liquid.lane(v, i))) } }
+    give(b, mut out)
+    std.hot.box_put(drop, move d)
+}
+
+fn give(b: std.bytes.Bytes, mut out: [u8]) {
+    let from = b.view_of()
+    for i in 0..std.num.min(from.len(), out.len()) { out[i] = from[i] }
+}
+
+/// 0 and 1: where the ray enters. 2 and 3: the way out of the glass there. 4 and 5: the angle before and after. 6: whether
+/// it enters at all. 7: how far through its story the drop is.
+@export("drop_read")
+pub fn drop_read(drop: u64, what: u32) -> f64 {
+    let d = std.hot.box_take<Drop>(drop)
+    let v = match what { 0 => d.entry.0, 1 => d.entry.1, 2 => d.normal.0, 3 => d.normal.1, 4 => d.angles.0, 5 => d.angles.1, 6 => if d.met { 1.0 } else { 0.0 }, _ => d.at }
+    std.hot.box_put(drop, move d)
+    v
+}
+
+/// How many numbers the distance fields of a scene take. They change only when a scene is read.
+@export("glass_long")
+pub fn glass_long(stage: u64) -> u32 {
     let s = std.hot.box_take<Stage>(stage)
-    s.pool = Pool.new(wide, high)
-    try {
-        s.plan = liquid.Plan.read(s.pool.text())?
-        s.plan.make(mut s.scene, size.to_u64())
-    } catch { liquid.Wrong { .. } => {} }
-    let n = s.pool.beads.len().to_u32()
+    let n = s.scene.fields.store.len().to_u32()
     std.hot.box_put(stage, move s)
     n
 }
 
-/// Moves the drops on. `near` is 1 while a pointer is over them.
-@export("glass_flow")
-pub fn glass_flow(stage: u64, dt: f64, x: f64, y: f64, near: u32) {
+/// Copies them out for the graphics chip.
+@export("glass_fields")
+pub fn glass_fields(stage: u64, mut out: [u8]) {
     let s = std.hot.box_take<Stage>(stage)
-    s.pool.mouse = if near == 1 { .Some((x, y)) } else { .None }
-    s.pool.step(dt)
+    fields_out(s.scene, mut out)
     std.hot.box_put(stage, move s)
 }
 
-/// Where a drop is: 0 for across, 1 for down, 2 for its size.
-@export("glass_bead")
-pub fn glass_bead(stage: u64, bead: u32, what: u32) -> f64 {
+/// Copies out the view and the sheets, 256 bytes each. Says how many sheets there are.
+@export("glass_panes")
+pub fn glass_panes(stage: u64, mut out: [u8], wide: u32) -> u32 {
     let s = std.hot.box_take<Stage>(stage)
-    let i = bead.to_u64()
-    let v = if i >= s.pool.beads.len() { 0.0 } else {
-        let b = s.pool.beads[i]
-        match what { 0 => b.x, 1 => b.y, _ => b.size }
-    }
+    let n = panes_out(s.scene, s.plan.wide, wide, mut out)
     std.hot.box_put(stage, move s)
+    n
+}
+
+fn fields_out(s: liquid.Scene, mut out: [u8]) {
+    let i: u64 = 0
+    for v in s.fields.store {
+        let b = std.f32.to_bits(v)
+        if i + 4 > out.len() { return }
+        out[i] = (b & 255).to_u8()
+        out[i + 1] = ((b >> 8) & 255).to_u8()
+        out[i + 2] = ((b >> 16) & 255).to_u8()
+        out[i + 3] = (b >> 24).to_u8()
+        i += 4
+    }
+}
+
+fn panes_out(s: liquid.Scene, across: f64, wide: u32, mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    let v = s.view
+    v.unit = (across / wide.to_f64()).to_f32()
+    pack_view(mut b, v)
+    for p in s.panes { pack_pane(mut b, p) }
+    give(b, mut out)
+    s.panes.len().to_u32()
+}
+
+@export("any_new")
+pub fn any_new() -> u64 {
+    try {
+        match std.hot.try_box_new(Any.new()?) {
+            .Ok(h) => h
+            .Err(_) => 0
+        }
+    } catch { liquid.Wrong { .. } => 0 }
+}
+
+/// Moves all of it on by `dt` seconds. The canvas is 24 units high and `wide` units across.
+@export("any_step")
+pub fn any_step(any: u64, dt: f64, wide: f64, at: f64, x: f64, y: f64, near: u32, calm: u32) {
+    let a = std.hot.box_take<Any>(any)
+    a.step(dt, wide, at, x, y, near == 1, calm == 1)
+    std.hot.box_put(any, move a)
+}
+
+@export("any_long")
+pub fn any_long(any: u64) -> u32 {
+    let a = std.hot.box_take<Any>(any)
+    let n = a.scene.fields.store.len().to_u32()
+    std.hot.box_put(any, move a)
+    n
+}
+
+@export("any_fields")
+pub fn any_fields(any: u64, mut out: [u8]) {
+    let a = std.hot.box_take<Any>(any)
+    fields_out(a.scene, mut out)
+    std.hot.box_put(any, move a)
+}
+
+@export("any_panes")
+pub fn any_panes(any: u64, mut out: [u8], wide: u32) -> u32 {
+    let a = std.hot.box_take<Any>(any)
+    let n = panes_out(a.scene, a.plan.wide, wide, mut out)
+    std.hot.box_put(any, move a)
+    n
+}
+
+/// 0 and 1: the plates outside and inside the bubble. 2 to 4: the bubble. 6 to 9 and 10 to 13: how the
+/// two plates lie. 14 to 16: how much of each panel shows.
+@export("any_read")
+pub fn any_read(any: u64, what: u32) -> f64 {
+    let a = std.hot.box_take<Any>(any)
+    let v = match what { 0 => a.plates.0.to_f64(), 1 => a.plates.1.to_f64(), 2 => a.bubble.0, 3 => a.bubble.1, 4 => a.bubble.2, 14 => a.panel(0), 15 => a.panel(1), 16 => a.panel(2), _ => if what > 5 && what < 14 { a.covers[((what - 6) / 4).to_u64()][((what - 6) % 4).to_u64()] } else { 0.0 } }
+    std.hot.box_put(any, move a)
     v
 }

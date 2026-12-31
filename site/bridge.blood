@@ -1,182 +1,245 @@
-/// What a browser will not let Blood do alone: start WebAssembly modules, hand them rows to draw and put the pixels on the
-/// page. How the glass looks and how the drops move is all in the modules.
+/// What a browser will not let Blood do alone: hand the shaders to the graphics chip, pass on the pointer and the scroll,
+/// and put the picture on the page. How the glass looks and how everything moves is in the Blood modules.
 namespace liquid.site
 
-/// A worker. It keeps its own copy of every scene and draws the tiles it is sent.
-pub const WORKER: str = r##"let e, text = new TextEncoder
-const stages = {}, stage = id => stages[id] ??= e.glass_new()
-const lend = (b, f) => { const p = e.blood_alloc(b.length || 1, 16) >>> 0; new Uint8Array(e.memory.buffer, p, b.length).set(b); const r = f(p, b.length); e.blood_free(p, b.length || 1); return r }
-const jobs = {
-  read: m => lend(text.encode(m.text), (p, n) => e.glass_read(stage(m.id), p, n, m.size)),
-  pool: m => e.glass_pool(stage(m.id), m.wide, m.high, m.size),
-  tone: m => e.glass_tone(stage(m.id), m.kind, ...m.color),
-  behind: m => { back = new Uint32Array(m.px.buffer); across = m.w; lend(m.px, (p, n) => e.glass_behind(stage(m.id), p, n, m.w, m.h)) },
-  draw: m => {
-    const s = stage(m.id), n = m.tiles.reduce((a, t) => a + t[2] * t[3] * 4, 0), out = new Uint8ClampedArray(n)
-    m.beads?.forEach((b, i) => e.glass_put(s, i, b[0], b[1], 1))
-    let at = 0
-    for (const [x, y, w, h] of m.tiles) {
-      const size = w * h * 4, p = e.blood_alloc(size, 16) >>> 0
-      e.glass_view(s, x * m.unit, y * m.unit, m.unit); e.glass_pose(s, m.time, m.wide); e.glass_rows(s, p, size, w, 0)
-      out.set(new Uint8Array(e.memory.buffer, p, size), at); e.blood_free(p, size); 
-      if (m.beads) { const o = new Uint32Array(out.buffer, at, w * h); for (let j = 0, i = 0; j < h; j++) for (let k = (y + j) * across + x, l = k + w; k < l; k++, i++) if (near(o[i], back[k])) o[i] = 0 }
-      at += size
-    }
-    postMessage({ id: m.id, turn: m.turn, tiles: m.tiles, out }, [out.buffer])
-  },
-}
-const early = []
-// What lies behind the glass. Where the glass changes nothing the picture stays clear, and the page itself shows.
-let back, across
-const near = (a, b) => Math.abs((a & 255) - (b & 255)) < 7 && Math.abs((a >> 8 & 255) - (b >> 8 & 255)) < 7 && Math.abs((a >> 16 & 255) - (b >> 16 & 255)) < 7
-onmessage = async ({ data: m }) => {
-  if (m.module) { e = (await WebAssembly.instantiate(m.module, {})).exports; e.__wasm_call_ctors?.(); early.forEach(x => jobs[x.op](x)); return }
-  if (e) jobs[m.op](m); else early.push(m)
-}
+/// Runs before the page shows. Without it, or without WebGL 2, the page stands on its own as text and pictures.
+pub const EARLY: str = r##"if (window.WebGL2RenderingContext && window.WebAssembly && window.IntersectionObserver) document.documentElement.className = "live"
 "##
 
 pub const LOADER: str = r##"(async () => {
 const root = document.documentElement, pick = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)]
+const plain = () => root.className = ""
+if (!root.className) return
 const mark = new URL(document.currentScript.src).search, text = new TextEncoder, back = new TextDecoder
-const calm = matchMedia("(prefers-reduced-motion:reduce)")
-const module = await WebAssembly.compileStreaming(fetch("/glass.wasm" + mark)), e = (await WebAssembly.instantiate(module, {})).exports
+const calm = matchMedia("(prefers-reduced-motion:reduce)"), touch = matchMedia("(pointer:coarse)")
+const card = document.createElement("canvas"), gl = card.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" })
+if (!gl) return plain()
+const get = f => fetch(f + mark).then(r => { if (!r.ok) throw f; return r })
+let e, GLASS, LIGHT
+try {
+  const [m, a, b] = await Promise.all([get("/glass.wasm").then(r => r.arrayBuffer()), get("/glass.frag").then(r => r.text()), get("/light.frag").then(r => r.text())])
+  e = (await WebAssembly.instantiate(m, {})).instance.exports; GLASS = a; LIGHT = b
+} catch { return plain() }
 e.__wasm_call_ctors?.()
-const crew = Array.from({ length: Math.min(12, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) }, () => { const w = new Worker("/work.js" + mark); w.postMessage({ module }); return w })
-const tell = m => crew.forEach(w => w.postMessage(m))
-const lend = (b, f) => { const p = e.blood_alloc(b.length || 1, 16) >>> 0; new Uint8Array(e.memory.buffer, p, b.length).set(b); const r = f(p, b.length); e.blood_free(p, b.length || 1); return r }
 
-// A picture on the page. It asks the crew for tiles and shows them once all are there.
-const live = {}
-let going = false
-class Picture {
-  constructor(id, canvas) { this.id = id; this.canvas = canvas; this.pen = canvas.getContext("2d", { willReadFrequently: true }); this.stage = e.glass_new(); this.sharp = Math.min(innerWidth > 900 ? 1.5 : 2, devicePixelRatio || 1); this.wait = 0; this.turn = 0; this.slow = 0; this.seen = false; live[id] = this
-    new IntersectionObserver(x => { this.seen = x[0].isIntersecting; wake() }).observe(canvas) }
-  ask(tiles, more) {
-    const hands = crew.map(() => [])
-    tiles.forEach((t, i) => hands[i % crew.length].push(t))
-    this.turn++; this.began = performance.now(); this.got = []
-    hands.forEach((h, i) => { if (h.length) { this.wait++; crew[i].postMessage({ op: "draw", id: this.id, turn: this.turn, tiles: h, unit: this.unit, wide: this.canvas.width, ...more }) } })
-  }
-  take(m) {
-    if (m.turn != this.turn) return
-    this.got.push(m)
-    if (--this.wait) return
-    this.before?.()
-    for (const g of this.got) { let at = 0; for (const [x, y, w, h] of g.tiles) { this.pen.putImageData(new ImageData(g.out.subarray(at, at += w * h * 4), w, h), x, y) } }
-    this.got = []; this.after?.()
-    // A slower machine gets a softer picture, not a jerky one. The first second does not count: everything is still loading.
-    const now = performance.now(), ms = now - this.began
-    this.since ??= now
-    if (now - this.since > 1200) this.slow = ms > 30 ? this.slow + 1 : Math.max(0, this.slow - .5)
-    if (this.slow > 14 && this.sharp > .75) { this.slow = 0; this.sharp *= .8; this.fit(); return }
-    // When a frame only just missed the screen, the next one starts at once.
-    if (ms > 9 && going && this.seen) step(this, now)
-  }
-}
-crew.forEach(w => w.onmessage = ({ data }) => live[data.id].take(data))
+// Memory the modules and the page share.
+const hold = n => e.blood_alloc(n || 1, 16) >>> 0, drop = (p, n) => e.blood_free(p, n || 1)
+const lend = (b, f) => { const p = hold(b.length); new Uint8Array(e.memory.buffer, p, b.length).set(b); const r = f(p, b.length); drop(p, b.length); return r }
+const borrow = (n, f, Kind) => { const p = hold(n); const r = f(p, n), out = new Kind(e.memory.buffer.slice(p, p + n)); drop(p, n); return [out, r] }
 
-// The top of the page: the words are drawn into the picture behind the glass, so the glass can bend them.
-const top = new Picture("top", pick("#pond")), hero = pick("#top"), words = document.createElement("canvas")
-const TILE = 64
-let mouse = null, old = new Set
-const ink = () => {
-  const pen = words.getContext("2d", { willReadFrequently: true }), box = hero.getBoundingClientRect(), k = top.canvas.width / box.width
-  pen.fillStyle = getComputedStyle(document.body).backgroundColor; pen.fillRect(0, 0, words.width, words.height)
-  pen.setTransform(k, 0, 0, k, -box.left * k, -box.top * k); pen.fontKerning = "none"
-  for (const el of all("[data-ink]")) {
-    const c = getComputedStyle(el); pen.fillStyle = c.getPropertyValue("--ink-of").trim(); pen.font = `${c.fontWeight} ${c.fontSize} Figtree`
-    const up = pen.measureText("x").fontBoundingBoxAscent, down = pen.measureText("x").fontBoundingBoxDescent, r = document.createRange(), walk = document.createTreeWalker(el, 4)
-    for (let n; n = walk.nextNode();) for (let i = 0; i < n.length; i++) { if (!n.data[i].trim()) continue; r.setStart(n, i); r.setEnd(n, i + 1); const b = r.getBoundingClientRect(); pen.fillText(n.data[i], b.left, b.top + (b.height - up - down) / 2 + up) }
-  }
-  pen.setTransform(1, 0, 0, 1, 0, 0)
+// The graphics chip. One of it draws for every canvas on the page.
+let glass, light, rows, dots, black
+const program = src => {
+  const p = gl.createProgram()
+  for (const [kind, s] of [[gl.VERTEX_SHADER, "#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}"], [gl.FRAGMENT_SHADER, src]]) { const x = gl.createShader(kind); gl.shaderSource(x, s); gl.compileShader(x); gl.attachShader(p, x) }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw gl.getProgramInfoLog(p)
+  gl.useProgram(p)
+  const at = {}; for (const n of ["size", "bubble", "cover_a", "cover_b", "rows", "store", "plate_a", "plate_b"]) at[n] = gl.getUniformLocation(p, n)
+  gl.uniform1i(at.store, 0); gl.uniform1i(at.rows, 1); gl.uniform1i(at.plate_a, 2); gl.uniform1i(at.plate_b, 3)
+  return { p, at }
 }
-top.fit = () => {
-  const w = hero.clientWidth, h = hero.clientHeight, c = top.canvas
-  c.width = words.width = Math.round(w * top.sharp); c.height = words.height = Math.round(h * top.sharp)
-  top.cell = Math.max(13, Math.min(26, w / 54)); top.unit = w / top.cell / c.width
-  const wide = w / top.cell, high = h / top.cell, size = Math.max(c.width, c.height)
-  if (top.w != w || top.h != h) { top.n = e.glass_pool(top.stage, wide, high, 64); top.w = w; top.h = h; if (calm.matches || top.old) for (let i = 0; i < 200; i++) e.glass_flow(top.stage, .05, 0, 0, 0); top.old = true }
-  tell({ op: "pool", id: "top", wide, high, size })
-  ink(); old = new Set
-  tell({ op: "behind", id: "top", px: words.getContext("2d").getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height })
-  top.wait = 0; top.turn++; top.still = false; wake()
+const sheet = (smooth, wrap = gl.CLAMP_TO_EDGE) => {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smooth ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smooth ? gl.LINEAR : gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+  return t
 }
-top.draw = dt => {
-  e.glass_flow(top.stage, dt, mouse ? mouse[0] / top.cell : 0, mouse ? mouse[1] / top.cell : 0, mouse ? 1 : 0)
-  const beads = Array.from({ length: top.n }, (_, i) => [0, 1, 2].map(k => e.glass_bead(top.stage, i, k)))
-  const { width, height } = top.canvas, now = new Set, tiles = []
-  for (const [x, y, r] of beads) {
-    const far = (r + 2) / top.unit, cx = x / top.unit, cy = y / top.unit
-    for (let ty = Math.max(0, Math.floor((cy - far) / TILE)); ty * TILE < Math.min(height, cy + far); ty++) for (let tx = Math.max(0, Math.floor((cx - far) / TILE)); tx * TILE < Math.min(width, cx + far); tx++) {
-      const nx = Math.max(tx * TILE, Math.min(cx, (tx + 1) * TILE)) - cx, ny = Math.max(ty * TILE, Math.min(cy, (ty + 1) * TILE)) - cy
-      if (nx * nx + ny * ny < far * far) now.add(tx + ty * 4096)
-    }
-  }
-  for (const t of now) { const x = t % 4096 * TILE, y = (t >> 12) * TILE; tiles.push([x, y, Math.min(TILE, width - x), Math.min(TILE, height - y)]) }
-  const gone = [...old].filter(t => !now.has(t)); old = now
-  top.before = () => gone.forEach(t => { const x = t % 4096 * TILE, y = (t >> 12) * TILE; top.pen.clearRect(x, y, TILE, TILE) })
-  if (tiles.length) top.ask(tiles, { time: 0, beads })
+const plates = {}
+const plate = name => plates[name]?.t || black
+const paint = (name, from) => {
+  const x = plates[name] ??= {}; x.from = from; x.t ??= sheet(true); gl.bindTexture(gl.TEXTURE_2D, x.t)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, from); gl.generateMipmap(gl.TEXTURE_2D)
 }
-const point = v => { const b = hero.getBoundingClientRect(), x = v.clientX - b.left, y = v.clientY - b.top; mouse = x >= 0 && y >= 0 && x <= b.width && y <= b.height ? [x, y] : null }
-addEventListener("pointermove", point, { passive: true })
-addEventListener("pointerdown", point, { passive: true })
-document.addEventListener("pointerleave", () => mouse = null)
-addEventListener("pointerup", v => v.pointerType == "mouse" || (mouse = null)); addEventListener("pointercancel", () => mouse = null)
+const want = name => { if (plates[name]) return; plates[name] = {}; const i = new Image; i.src = `/${name}.webp`; i.decode().then(() => { if (!plates[name].t) paint(name, i) }, () => {}) }
+const build = () => {
+  glass = program(GLASS); light = program(LIGHT); rows = sheet(); dots = sheet(); black = sheet(true)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); gl.generateMipmap(gl.TEXTURE_2D)
+}
+try { build() } catch (x) { console.warn("Liquid Blood:", x); return plain() }
+const bind = (slot, t) => { gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, t) }
+const show = (s, using) => {
+  const w = s.canvas.width, h = s.canvas.height
+  if (card.width < w || card.height < h) { card.width = Math.max(card.width, w); card.height = Math.max(card.height, h) }
+  gl.viewport(0, 0, w, h); gl.uniform2f(using.at.size, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3)
+  s.pen.drawImage(card, 0, card.height - h, w, h, 0, 0, w, h)
+}
+// Sheets of glass over plates, or over nothing but the colours of the scene.
+const draw_glass = (s, fields, long, panes, a, b, cover_a, cover_b, bubble) => {
+  const w = s.canvas.width
+  if (!s.store) { s.store = sheet(); const [f, _] = borrow(long * 4, fields, Uint8Array), high = Math.ceil(long / 2048), all = new Uint8Array(high * 8192); all.set(f); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 2048, high, 0, gl.RED, gl.FLOAT, new Float32Array(all.buffer)) }
+  const [data, n] = borrow(256 * 64, (p, l) => panes(p, l, w), Uint32Array)
+  gl.useProgram(glass.p)
+  bind(1, rows); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 16, n + 1, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data.subarray(0, (n + 1) * 64))
+  bind(2, a); bind(3, b); bind(0, s.store)
+  gl.uniform4f(glass.at.cover_a, ...cover_a); gl.uniform4f(glass.at.cover_b, ...cover_b); gl.uniform4f(glass.at.bubble, ...bubble, 0)
+  show(s, glass)
+}
+const NONE = [0, 0, 0, 0]
 
-// The scene you can write in.
-const play = new Picture("play", pick("#play")), scene = pick("#scene"), verdict = pick("#verdict")
-let began = 0
-const read = () => {
-  const n = lend(text.encode(scene.value), (p, l) => e.glass_read(play.stage, p, l, 64)) >>> 0
-  if (n) { const p = e.blood_alloc(n, 16) >>> 0; e.glass_said(play.stage, p, n); verdict.textContent = back.decode(new Uint8Array(e.memory.buffer, p, n)); e.blood_free(p, n); verdict.className = "wrong"; return }
-  verdict.className = ""; play.lasts = e.glass_lasts(play.stage); play.shape = e.glass_shape(play.stage)
-  verdict.textContent = play.lasts ? `Reads fine. It moves for ${play.lasts.toFixed(1)} seconds.` : "Reads fine. It stands still."
-  play.fit()
+// One canvas on the page. A slower machine gets a softer picture, not a jerky one.
+const stages = []
+class Stage {
+  constructor(canvas, budget, draw) {
+    this.canvas = canvas; this.pen = canvas.getContext("2d", { alpha: false }); this.budget = budget; this.draw = draw; this.soft = 1; stages.push(this)
+    new IntersectionObserver(x => { this.seen = x.at(-1).isIntersecting; this.last = 0; wake() }).observe(canvas); this.fit()
+  }
+  fit() {
+    const w = this.w = this.canvas.clientWidth, h = this.h = this.canvas.clientHeight; if (!w || !h) return
+    const k = Math.min(devicePixelRatio || 1, 2, Math.sqrt(this.budget / (w * h))) * this.soft, a = Math.max(2, Math.round(w * k)), b = Math.max(2, Math.round(h * k))
+    this.k = a / w; if (this.canvas.width != a || this.canvas.height != b) { this.canvas.width = a; this.canvas.height = b }
+    this.fresh = true
+  }
 }
-play.fit = () => {
-  const box = play.canvas.parentElement.clientWidth, c = play.canvas, w = Math.max(16, Math.round(box * play.sharp)), h = Math.max(1, Math.round(w / play.shape))
-  if (c.width != w || c.height != h) { c.width = w; c.height = h }
-  tell({ op: "read", id: "play", text: scene.value, size: Math.max(w, h) })
-  play.wide = 0; play.wait = 0; play.turn++; play.fresh = true; wake()
+let mouse = null, held = false
+const spot = s => { if (!mouse) return null; const b = s.canvas.getBoundingClientRect(), x = mouse[0] - b.left, y = mouse[1] - b.top; return x >= 0 && y >= 0 && x <= b.width && y <= b.height ? [x, y] : null }
+const through = el => { const b = el.getBoundingClientRect(); return Math.min(1, Math.max(0, -b.top / Math.max(1, b.height - el.firstElementChild.offsetHeight))) }
+const soft = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+// Captions come word by word, as in the film.
+const captions = el => {
+  const list = [...el.querySelectorAll("[data-at]")].map(p => {
+    const [a, b] = p.dataset.at.split(" ").map(Number), parts = p.textContent.split(" ")
+    p.textContent = ""; return { p, a, b, words: parts.map((w, i) => { const s = document.createElement("span"); s.textContent = w; p.append(s, i < parts.length - 1 ? " " : ""); return s }) }
+  })
+  return at => { for (const c of list) {
+    const span = c.b - c.a, out = 1 - soft(at, c.b - span * .16, c.b), on = at > c.a && at < c.b
+    if (!on && c.off) continue; c.off = !on; c.p.style.visibility = on ? "visible" : "hidden"; c.p.style.setProperty("--o", soft(at, c.a, c.a + span * .2) * out)
+    c.words.forEach((w, i) => { const v = soft(at, c.a + span * .3 * i / c.words.length, c.a + span * (.14 + .3 * i / c.words.length)) * out; w.style.opacity = v; w.style.filter = v > .98 ? "" : `blur(${(1 - v) * 6}px)` })
+  } }
 }
-play.draw = () => {
-  const { width: w, height: h } = play.canvas, still = !play.lasts || calm.matches
-  if (still && !play.fresh) return
-  play.fresh = false
-  const t = still ? play.lasts : ((performance.now() - began) / 1000) % (play.lasts + 1.3), rows = Math.ceil(h / (crew.length * 3)), tiles = []
-  play.unit = play.canvas.width ? play.units() / w : 1
-  for (let y = 0; y < h; y += rows) tiles.push([0, y, w, Math.min(rows, h - y)])
-  play.ask(tiles, { time: t })
+
+// The drop you hold.
+const bend = pick("#bend"), hero = pick("#hero"), say = captions(bend), ball = e.drop_new(), read = i => e.drop_read(ball, i)
+let grabbed = false
+const angles = s => {
+  const at = read(7), k = Math.min(1, Math.max(0, 1 - at / .09)) * s.told
+  s.told = Math.min(1, Math.max(0, s.told + (read(6) && s.clock > 1.7 ? .04 : -.12)))
+  if (k <= 0) return
+  const { pen, h, w } = s, c = s.canvas, u = c.height / 2, x = (read(0) * u) + c.width / 2, y = (1 - read(1)) * u, nx = read(2), ny = -read(3), px = s.k
+  pen.save(); pen.translate(x, y); pen.globalAlpha = k; pen.strokeStyle = pen.fillStyle = "#fff"; pen.lineWidth = 1.25 * px; pen.lineCap = "round"
+  const far = Math.min(u * .36, 150 * px), a = Math.atan2(ny, nx)
+  pen.setLineDash([2 * px, 7 * px]); pen.beginPath(); pen.moveTo(nx * far, ny * far); pen.lineTo(-nx * far * .75, -ny * far * .75); pen.stroke(); pen.setLineDash([])
+  const r = far * .56, from = -Math.PI; pen.beginPath(); pen.arc(0, 0, r, from, a); pen.stroke()
+  const size = Math.max(15, Math.min(26, w / 52)) * px; pen.font = `400 ${size}px Figtree`; pen.textBaseline = "middle"; pen.textAlign = "center"
+  const mid = (from + a) / 2; pen.fillText(read(4).toFixed(1) + "°", Math.cos(mid) * (r + size * 1.7), Math.sin(mid) * (r + size * 1.25))
+  pen.textAlign = "left"; pen.fillText(read(5).toFixed(1) + "°", -nx * far * .75 + size * .5, -ny * far * .75 + size * .2)
+  pen.restore()
 }
-play.units = () => { const m = scene.value.match(/^\s*canvas\s+([\d.]+)/m); return m ? +m[1] : 24 }
+const first = new Stage(pick("#drop"), 1.5e6, (s, dt) => {
+  const at = through(bend), m = spot(s), { w, h } = s, x = m ? (m[0] * 2 - w) / h : 0, y = m ? 1 - m[1] * 2 / h : 0
+  s.clock = (s.clock || 0) + dt; s.told ??= 0
+  e.drop_step(ball, dt, s.canvas.width, s.canvas.height, at, x, y, m ? (grabbed ? 2 : 1) : 0, calm.matches ? 1 : 0)
+  const [data] = borrow(3200, (p, n) => e.drop_data(ball, p, n), Float32Array)
+  gl.useProgram(light.p); bind(0, dots); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 200, 1, 0, gl.RGBA, gl.FLOAT, data)
+  show(s, light); if (calm.matches) s.clock = 9; angles(s)
+  const now = calm.matches ? at : read(7); say(now)
+  hero.style.opacity = 1 - soft(now, .03, .1); hero.style.visibility = now > .1 ? "hidden" : ""; hero.style.transform = `translateY(${-now * 500}px)`
+})
+
+// Four things to point it at.
+const any = pick("#any"), tell = captions(any), thing = e.any_new(), film = pick("#world"), labels = all("#labels p"), NAMES = ["letter", "room", "screen", "world"]
+let frame_seen = -1
+const second = new Stage(pick("#over"), 2.2e6, (s, dt) => {
+  const at = through(any), m = spot(s), { w, h } = s, u = 24 / h, wide = w * u
+  if (s.fitted != wide) { s.fitted = wide; pick("#labels").style.setProperty("--f", Math.min(1, (wide - 1) / 24)) }
+  e.any_step(thing, dt, wide, at, m ? m[0] * u : 0, m ? m[1] * u : 0, m ? 1 : 0, calm.matches ? 1 : 0)
+  const v = i => e.any_read(thing, i), a = NAMES[v(0)], b = NAMES[v(1)]
+  if ((a == "world" || b == "world") && !calm.matches) { if (film.paused) film.play().catch(() => {}); if (film.readyState > 1 && film.currentTime != frame_seen) { frame_seen = film.currentTime; paint("world", film) } } else if (!film.paused) film.pause()
+  draw_glass(s, (p, n) => e.any_fields(thing, p, n), e.any_long(thing), (p, n, x) => e.any_panes(thing, p, n, x), plate(a), plate(b), [6, 7, 8, 9].map(v), [10, 11, 12, 13].map(v), [v(2), v(3), v(4)])
+  tell(at); labels.forEach((p, i) => { const on = v(14 + i); if (on != p.on) { p.on = on; p.style.opacity = on * on; p.style.visibility = on > .02 ? "visible" : "hidden" } })
+})
+const near = (el, f) => new IntersectionObserver((x, o) => { if (x[0].isIntersecting) { o.disconnect(); f() } }, { rootMargin: "120% 0px" }).observe(el)
+near(any, () => { ["letter", "room", "screen", "world"].forEach(want); film.preload = "auto"; film.load() })
+
+// The scene you can write in, and our name.
+const scene = pick("#scene"), verdict = pick("#verdict"), pad = e.glass_new(), sign = e.glass_new()
+let began = 0, lasts = 0
+const load = (g, words) => lend(text.encode(words), (p, l) => e.glass_read(g, p, l, 700)) >>> 0
+const play = new Stage(pick("#play"), 1.2e6, s => {
+  const still = !lasts || calm.matches
+  if (still && !s.fresh) return
+  s.fresh = false; e.glass_pose(pad, still ? lasts : ((performance.now() - began) / 1000) % (lasts + 1.3), s.canvas.width)
+  draw_glass(s, (p, n) => e.glass_fields(pad, p, n), e.glass_long(pad), (p, n, x) => e.glass_panes(pad, p, n, x), black, black, NONE, NONE, [0, 0, 0])
+})
+const check = () => {
+  const n = load(pad, scene.value)
+  if (n) { const [said] = borrow(n, (p, l) => e.glass_said(pad, p, l), Uint8Array); verdict.textContent = back.decode(said); verdict.className = "wrong"; return }
+  if (play.store) { gl.deleteTexture(play.store); play.store = null }
+  lasts = e.glass_lasts(pad); play.canvas.style.aspectRatio = e.glass_shape(pad); play.fit(); verdict.className = ""
+  verdict.textContent = `Reads fine. ${text.encode(scene.value).length.toLocaleString("en")} bytes, ${lasts ? `and it moves for ${lasts.toFixed(1)} seconds.` : "and it stands still."}`; wake()
+}
 let typing
-scene.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { began = performance.now(); read() }, 90) })
+scene.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { began = performance.now(); check() }, 90) })
 const press = (b, group) => all(group).forEach(x => x.setAttribute("aria-pressed", x == b))
-all("[data-scene]").forEach(b => b.addEventListener("click", () => { press(b, "[data-scene]"); scene.value = pick("#scene-" + b.dataset.scene).content.textContent.trim() + "\n"; scene.scrollTop = 0; began = performance.now(); read() }))
-all("[data-tone]").forEach(b => b.addEventListener("click", () => {
-  press(b, "[data-tone]"); const kind = +b.dataset.tone, m = { op: "tone", kind, color: [1, .54, .12] }
-  tell({ ...m, id: "play" }); tell({ ...m, id: "top" }); play.fresh = true; wake()
-}))
+all("[data-scene]").forEach(b => b.addEventListener("click", () => { press(b, "[data-scene]"); scene.value = pick("#scene-" + b.dataset.scene).content.textContent.trim() + "\n"; scene.scrollTop = 0; began = performance.now(); check() }))
+all("[data-tone]").forEach(b => b.addEventListener("click", () => { press(b, "[data-tone]"); e.glass_tone(pad, +b.dataset.tone, 1, .54, .12); play.fresh = true; wake() }))
 
-const step = (p, t) => { const dt = Math.min(.05, (t - (p.last || t)) / 1000); p.last = t; p.draw(dt); p.still = true }
-const frame = () => {
+load(sign, pick("#scene-sign").content.textContent)
+const name = new Stage(pick("#name"), 1.4e6, (s, dt) => {
+  // The ray follows the pointer up and down, and drifts when nobody is there.
+  const m = spot(s), wide = 120.8, high = wide * s.h / s.w; s.time = (s.time || 0) + (calm.matches ? 0 : dt)
+  const y = m ? m[1] / s.h : .5 + .16 * Math.sin(s.time * .7), x = m ? m[0] / s.w : .5 + .3 * Math.sin(s.time * .4), k = 1 - Math.exp(-dt * 7)
+  s.y = (s.y ?? .5) + (y - (s.y ?? .5)) * k; s.x = (s.x ?? .5) + (x - (s.x ?? .5)) * k
+  e.glass_pose(sign, 0, s.canvas.width)
+  const sx = .8 / wide, sy = .8 / wide * 16 / 9
+  draw_glass(s, (p, n) => e.glass_fields(sign, p, n), e.glass_long(sign), (p, n, w) => e.glass_panes(sign, p, n, w), plate("beam"), black, [sx, sy, .1 + (.5 - s.x) * .5 + .0, .5 - s.y * high * sy], NONE, [0, 0, 0])
+})
+near(name.canvas, () => want("beam"))
+
+// The pointer.
+const point = v => mouse = [v.clientX, v.clientY]
+addEventListener("pointermove", point, { passive: true })
+addEventListener("pointerdown", v => { point(v); if (v.target == first.canvas) grabbed = true; root.classList.toggle("held", grabbed) }, { passive: true })
+const let_go = v => { grabbed = false; root.classList.remove("held"); if (v.pointerType != "mouse") mouse = null }
+addEventListener("pointerup", let_go); addEventListener("pointercancel", let_go); document.addEventListener("pointerleave", () => mouse = null)
+
+// Every frame.
+let going = false
+const frame = now => {
   let busy = false
-  if (!document.hidden) for (const p of [top, play]) if (p.seen && !(p == top && calm.matches && p.still)) { busy = true; if (!p.wait) step(p, performance.now()) }
+  if (!document.hidden && !gl.isContextLost()) for (const s of stages) if (s.seen && s.w) {
+    busy = true
+    const gap = s.last ? now - s.last : 16; s.last = now
+    s.draw(s, Math.min(.05, gap / 1000))
+    s.slow = (s.slow || 0) * .94 + (gap > 21 ? .06 : 0); s.age = (s.age || 0) + 1
+    if (s.age > 70 && s.slow > .45 && s.soft > .42) { s.soft *= .8; s.slow = 0; s.age = 20; s.fit() }
+  }
   going = busy; if (busy) requestAnimationFrame(frame)
 }
-const wake = () => { if (!going) { going = true; top.last = 0; requestAnimationFrame(frame) } }
-document.addEventListener("visibilitychange", wake)
-await document.fonts.load("700 80px Figtree"); await document.fonts.ready
-top.fit(); began = performance.now(); read()
-let size; addEventListener("resize", () => { clearTimeout(size); size = setTimeout(() => { if (top.w != hero.clientWidth || top.h != hero.clientHeight) top.fit(); play.fit() }, 120) })
+const wake = () => { if (!going) { going = true; requestAnimationFrame(frame) } }
+document.addEventListener("visibilitychange", () => { stages.forEach(s => s.last = 0); wake() })
+card.addEventListener("webglcontextlost", v => v.preventDefault())
+card.addEventListener("webglcontextrestored", () => { build(); stages.forEach(s => { s.store = null; s.fresh = true }); for (const [n, x] of Object.entries(plates)) { x.t = null; if (x.from) paint(n, x.from) } wake() })
+let size; new ResizeObserver(() => { clearTimeout(size); size = setTimeout(() => { stages.forEach(s => s.fit()); wake() }, 60) }).observe(root)
+await document.fonts.ready
+began = performance.now(); check(); root.classList.add("on"); wake()
 })()
 "##
 
-/// A line to copy is copied.
-pub const MANNERS: str = r##"document.addEventListener("click", async ev => {
+/// Everything on the page that needs no glass: copying, the race and the film.
+pub const MANNERS: str = r##"const calm = matchMedia("(prefers-reduced-motion:reduce)")
+document.addEventListener("click", async ev => {
   const b = ev.target.closest("[data-copy]"); if (!b) return
   const say = b.querySelector("b")
   try { await navigator.clipboard.writeText(b.dataset.copy); say.textContent = "Copied" } catch { getSelection().selectAllChildren(b.querySelector("code") || b); say.textContent = "Selected" }
   clearTimeout(b.wait); b.wait = setTimeout(() => say.textContent = b.dataset.say || "Copy", 1800)
 })
+
+// The race. One second here is a thousandth of a second there.
+const race = document.querySelector("#race"), LONG = 4410
+const lanes = [...race.querySelectorAll("[data-ms]")].map(el => {
+  const ms = +el.dataset.ms * 1000, track = el.querySelector(".track"), n = Math.floor(LONG / ms + .01), drops = []
+  for (let i = 1; i <= n; i++) { const d = document.createElement("i"); d.style.left = Math.min(100, i * ms / LONG * 100) + "%"; track.append(d); drops.push(d) }
+  return { ms, drops, ray: track.querySelector("u"), count: el.querySelector("output") }
+})
+const at = t => { for (const l of lanes) { l.ray.style.transform = `scaleX(${t / LONG})`; const n = l.drops.filter((d, i) => { const on = t >= (i + 1) * l.ms - 1; d.classList.toggle("on", on); return on }).length; l.count.textContent = n } }
+let turn = 0
+const run = () => { const me = ++turn, from = performance.now(); if (calm.matches) return at(LONG); const go = now => { if (me != turn) return; const t = Math.min(LONG, Math.max(0, now - from)); at(t); if (t < LONG) requestAnimationFrame(go) }; requestAnimationFrame(go) }
+at(0); race.querySelector("#again").addEventListener("click", run)
+new IntersectionObserver((x, o) => { if (x[0].isIntersecting) { o.disconnect(); run() } }, { threshold: .55 }).observe(race.querySelector(".lanes"))
+
+// The film loads when somebody asks for it.
+const film = document.querySelector("#film video"), start = document.querySelector("#film button")
+start.addEventListener("click", () => { film.src = film.dataset.src; film.controls = true; start.hidden = true; film.play().catch(() => {}); film.focus() })
+document.querySelectorAll("a[href='#film']").forEach(a => a.addEventListener("click", () => setTimeout(() => start.hidden || start.focus({ preventScroll: true }), 50)))
 "##

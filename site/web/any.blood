@@ -1,0 +1,270 @@
+/// Glass over four things: a printed letter, icons, a screen and a whole world. Scrolling moves from one to the next, and
+/// each new one arrives inside a round bubble of glass that grows until it is all there is.
+namespace liquid.web
+
+/// A thing that floats: where it is, and how fast it moves.
+@derive(Copy)
+struct Floater {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    vx: f64 = 0.0
+    vy: f64 = 0.0
+}
+
+fn first() -> (u32, u32) { (0, 0) }
+
+const ICONS: u64 = 6
+const LETTER_AT: u64 = 12
+const PANELS: u64 = 13
+const DROPS: u64 = 16
+const RING: u64 = 19
+const LENS: u64 = 20
+
+pub struct Any {
+    pub plan: liquid.Plan = liquid.Plan {}
+    pub scene: liquid.Scene = liquid.Scene {}
+    all: Vec<Floater> = []
+    /// The colour every sheet was given, top and bottom.
+    own: Vec<([f64; 3], [f64; 3])> = []
+    time: f64 = 0.0
+    begun: bool = false
+    pub plates: (u32, u32) = first()
+    pub bubble: (f64, f64, f64) = trio(0.0)
+    pub covers: [[f64; 4]; 2] = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
+}
+
+fn icon(name: str, path: str, back: str, front: str) -> str {
+    """
+glass ${name}_back $back body 0.3 hide 0.2 bevel 1.5 bend 1.4 frost 0.1 rim 0.1 rim-side 0.2 drop 1.6 soft 2.2 shade 0.2 stain 0.5
+  path $path
+glass $name $front body 0.2 hide 0.12 bevel 1.7 bend 2.2 frost 0.12 rim 0.1 rim-top 1.4 rim-side 0.3 sheen 0.16 drop 0.7 soft 1.1 shade 0.22 stain 0.5
+  path $path
+
+"""
+}
+
+fn words() -> str {
+    let s = "canvas 24 24\n"
+    s.push(icon("heart", HEART, "#5a83ff #0a2bd8", "#3f6bff #0b2ed0"))
+    s.push(icon("camera", CAMERA, "#ffd23e #c98a00", "#ffd84f #d79a08"))
+    s.push(icon("lock", LOCK, "#a06bff #4c14c9", "#9b62ff #4a12c4"))
+    s.push(icon("umbrella", UMBRELLA, "#34d17c #04753a", "#3fdc88 #057a3e"))
+    s.push(icon("coin", COIN, "#ff9a3c #c94c00", "#ff9f45 #cc5200"))
+    s.push(icon("rocket", ROCKET, "#ff5a6a #b0061c", "#ff4a5c #b4081e"))
+    s.push("""
+glass letter #ff4a58 #c20a20 body 0.07 hide 0.04 bevel 1.9 bend 2.1 frost 0.01 rim 0.1 rim-top 1.5 rim-low 0.7 rim-side 0.4 sheen 0.1 drop 1.2 soft 1.8 shade 0.5 stain 0.1
+  path $LETTER
+glass bar #ffffff #d9c9c9 body 0.06 hide 0.3 bevel 1.1 bend 2.6 frost 0.34 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
+  rect 0.5 10.3 23 3.4 1.7
+glass side #ffffff #d9c9c9 body 0.05 hide 0.34 bevel 1.2 bend 2.8 frost 0.4 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
+  rect 7.6 4 8.8 16 1.7
+glass player #ffffff #d9c9c9 body 0.06 hide 0.3 bevel 1.3 bend 3 frost 0.3 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
+  rect 2 9.9 20 4.2 2.1
+glass one #ffd9dc #ff8a94 body 0 hide 0.02 bevel 4.4 bend 7.6 frost 0.01 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.006 drop 0.2 soft 1 shade 0.1 fuse 3
+  circle 12 12 4
+glass two #ffd9dc #ff8a94 body 0 hide 0.02 bevel 2.7 bend 4.4 frost 0.01 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.006 drop 0.2 soft 1 shade 0.1 fuse 3
+  circle 12 12 2.7
+glass three #ffd9dc #ff8a94 body 0 hide 0.02 bevel 1.9 bend 3.2 frost 0.01 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.006 drop 0.2 soft 1 shade 0.1
+  circle 12 12 1.9
+glass ring #ffffff #ff8a94 body 0 hide 0 bevel 2.6 bend 4.4 frost 0.02 rim 0.12 rim-top 2 rim-low 1.4 rim-side 1 sheen 0.3 drop 0 shade 0 line 0.2
+  circle 12 12 10
+glass lens #ffffff #ffb0b6 body 0 hide 0 bevel 2.1 bend 3.5 frost 0.01 rim 0.08 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.1 drop 0.3 soft 1 shade 0.25 stain 0
+  circle 12 12 2.1
+""")
+    s
+}
+
+/// How much of a panel shows.
+pub fn Any.panel(a: Any, i: u64) -> f64 { a.plan.sheets[PANELS + i].pane.present.to_f64() }
+
+pub fn Any.new() -> Any fails { liquid.Wrong } {
+    let a = Any {}
+    a.plan = liquid.Plan.read(words())?
+    a.plan.make(mut a.scene, 480)
+    a.plan.sheets[LETTER_AT].pane.pass_g = 0.42
+    a.plan.sheets[LETTER_AT].pane.pass_b = 0.44
+    for s in a.plan.sheets {
+        a.own.push(([s.pane.top_r.to_f64(), s.pane.top_g.to_f64(), s.pane.top_b.to_f64()], [s.pane.low_r.to_f64(), s.pane.low_g.to_f64(), s.pane.low_b.to_f64()]))
+        a.all.push(Floater {})
+    }
+    a
+}
+
+/// The plates and their sizes in pixels.
+const PLATES: [(f64, f64); 4] = [(2880.0, 1980.0), (1600.0, 1000.0), (1600.0, 2667.0), (1600.0, 900.0)]
+
+/// Lays plate `i` over the canvas: what to multiply and add to get from canvas units to the plate, 0 to 1 each way.
+fn cover(i: u64, wide: f64, high: f64, q: f64, mx: f64, my: f64) -> [f64; 4] {
+    let (pw, ph) = PLATES[i]
+    if i == 2 {
+        // A page scrolls.
+        let across = if wide < high * 0.9 { wide * 2.1 } else { wide }
+        let down = across * ph / pw
+        let gone = std.f64.clamp((q - 1.75) / 1.5, 0.0, 1.0)
+        return [1.0 / across, 1.0 / down, if across > wide { 0.012 } else { 0.0 }, 0.02 + gone * std.f64.max(1.0 - high / down - 0.03, 0.0)]
+    }
+    let near = 1.07
+    let k = std.f64.max(wide / pw, high / ph) * near
+    let (sx, sy) = (1.0 / (k * pw), 1.0 / (k * ph))
+    // It moves a little against the pointer, so there is air between it and the glass.
+    [sx, sy, 0.5 - wide * 0.5 * sx + mx * 0.012, 0.5 - high * 0.5 * sy + my * 0.012]
+}
+
+fn Any.move_to(mut a: Any, i: u64, x: f64, y: f64, dt: f64, stiff: f64) {
+    let f = a.all[i]
+    if !a.begun {
+        f = Floater { x, y }
+    }
+    let left = dt
+    while left > 0.0 {
+        let h = std.f64.min(left, 1.0 / 200.0)
+        left -= h
+        f.vx += ((x - f.x) * stiff - f.vx * stiff.sqrt() * 1.25) * h
+        f.vy += ((y - f.y) * stiff - f.vy * stiff.sqrt() * 1.25) * h
+        f.x += f.vx * h
+        f.y += f.vy * h
+    }
+    a.all[i] = f
+}
+
+/// How much of a thing at x, y of part `k` shows, while the bubble carries part `b` in over part `a`.
+fn Any.shows(a: Any, k: u32, x: f64, y: f64) -> f64 {
+    let (bx, by, r) = a.bubble
+    let far = ((x - bx) * (x - bx) + (y - by) * (y - by)).sqrt()
+    let (from, to) = a.plates
+    if from == to { return if k == from { 1.0 } else { 0.0 } }
+    if k == to { smooth(r - far, 0.0, 4.0) } else if k == from { 1.0 - smooth(r - far, -1.5, 1.0) } else { 0.0 }
+}
+
+fn Any.set(mut a: Any, i: u64, present: f64, scale: f64, turn: f64 = 0.0, flip: f64 = 0.0) {
+    let f = a.all[i]
+    a.plan.sheets[i].x = f.x - 12.0
+    a.plan.sheets[i].y = f.y - 12.0
+    a.plan.sheets[i].scale = scale
+    a.plan.sheets[i].turn = turn
+    a.plan.sheets[i].flip = flip
+    a.plan.sheets[i].pane.present = present.to_f32()
+}
+
+/// Where the icons rest: across and down the canvas from 0 to 1, and their size. First for a wide canvas, then for a tall one.
+const RESTS: [[(f64, f64, f64); 6]; 2] = [
+    [(0.5, 0.44, 0.44), (0.2, 0.3, 0.32), (0.79, 0.27, 0.3), (0.13, 0.7, 0.3), (0.34, 0.72, 0.26), (0.72, 0.7, 0.34)]
+    [(0.48, 0.42, 0.29), (0.25, 0.2, 0.17), (0.74, 0.23, 0.17), (0.23, 0.62, 0.16), (0.74, 0.6, 0.17), (0.48, 0.73, 0.17)]
+]
+
+/// Moves everything on. `at` is how far the page is scrolled through this part, 0 to 1.
+pub fn Any.step(mut a: Any, dt_in: f64, wide: f64, at: f64, x: f64, y: f64, near: bool, calm: bool) {
+    let high: f64 = 24.0
+    let dt = std.f64.clamp(dt_in, 0.0, 0.05)
+    if !calm { a.time += dt }
+    let t = a.time
+    let tall = wide < high * 0.9
+    let q = std.f64.clamp(at, 0.0, 1.0) * 4.0
+    let (mx, my): (f64, f64) = if near { ((x / wide - 0.5) * 2.0, (y / high - 0.5) * 2.0) } else { (0.0, 0.0) }
+
+    // Which part is on, and how far the next one has come.
+    a.plates = (3, 3)
+    a.bubble = (wide * 0.5, high * 0.5, 0.0)
+    let ring = 0.0
+    let reach = (wide * wide + high * high).sqrt() * 0.5 + 3.0
+    for n in 1..4u64 {
+        let come = std.f64.clamp((q - (n.to_f64() - 0.3)) / 0.42, 0.0, 1.0)
+        if come < 1.0 {
+            a.plates = ((n - 1).to_u32(), if come > 0.0 { n.to_u32() } else { (n - 1).to_u32() })
+            if come > 0.0 {
+                a.bubble.2 = reach * (0.25 * come + 0.75 * come * come)
+                a.bubble.0 += (0.5 - come) * 3.0 * (if n % 2 == 0 { 1.0 } else { -1.0 })
+                ring = smooth(come, 0.0, 0.06)
+            }
+            break
+        }
+    }
+    a.covers = [cover(a.plates.0.to_u64(), wide, high, q, mx, my), cover(a.plates.1.to_u64(), wide, high, q, mx, my)]
+
+    // The letter leans toward the pointer.
+    let big = if tall { wide / 17.0 } else { std.f64.min(1.12, wide / 22.0) }
+    a.move_to(LETTER_AT, wide * 0.5 + mx * 1.6 + 0.25 * (t * 0.6).sin(), high * 0.47 + my * 1.0 + 0.25 * (t * 0.8).cos(), dt, 30.0)
+    let lean = a.all[LETTER_AT].vx * 0.5
+    a.set(LETTER_AT, a.shows(0, a.all[LETTER_AT].x, a.all[LETTER_AT].y), big, lean + 1.2 * (t * 0.5).sin())
+
+    // Icons hang in the air and make room for the pointer. Halfway through, they all take one colour.
+    let red = smooth(q, 1.42, 1.56)
+    for i in 0..ICONS {
+        let (rx, ry, size) = RESTS[if tall { 1 } else { 0 }][i]
+        let phase = i.to_f64() * 1.9
+        let hx = rx * wide + 0.5 * (t * 0.5 + phase).sin()
+        let hy = ry * high + 0.45 * (t * 0.7 + phase * 1.3).cos()
+        if near {
+            let (gx, gy) = (hx - x, hy - y)
+            let far = std.f64.max((gx * gx + gy * gy).sqrt(), 0.3)
+            let push = 3.4 * (0.0 - far * far / 18.0).exp() / far
+            hx += gx * push
+            hy += gy * push
+        }
+        a.move_to(i * 2 + 1, hx, hy, dt, 46.0)
+        let front = a.all[i * 2 + 1]
+        a.move_to(i * 2, front.x + 2.3 * size + 0.2 * mx, front.y + 1.1 * size + 0.2 * my, dt, 110.0)
+        let show = a.shows(1, front.x, front.y)
+        // Clear of the edge of the bubble it is whole; near it, it has only just been blown.
+        let k = size * (0.35 + 0.65 * show)
+        let turn = 5.0 * (t * 0.45 + phase).sin() + front.vx * 0.8
+        let flip = 16.0 * (t * 0.55 + phase).sin() + 180.0 * smooth(red, 0.0, 1.0)
+        if flip > 90.0 { flip -= 180.0 }
+        a.set(i * 2, show, k, turn + 7.0, flip)
+        a.set(i * 2 + 1, show, k, turn, flip)
+        for j in i * 2..i * 2 + 2 {
+            // Stained glass: it takes away what is not its colour.
+            let (top, low) = a.own[j]
+            let one: (f64, f64, f64) = (1.0, 0.035, 0.06)
+            a.plan.sheets[j].pane.top_r = lerp(top[0], one.0, red).to_f32()
+            a.plan.sheets[j].pane.top_g = lerp(top[1], one.1, red).to_f32()
+            a.plan.sheets[j].pane.top_b = lerp(top[2], one.2, red).to_f32()
+            a.plan.sheets[j].pane.low_r = lerp(low[0], one.0 * 0.4, red).to_f32()
+            a.plan.sheets[j].pane.low_g = lerp(low[1], one.1 * 0.05, red).to_f32()
+            a.plan.sheets[j].pane.low_b = lerp(low[2], one.2 * 0.1, red).to_f32()
+            a.plan.sheets[j].pane.pass_r = (0.05 + 0.95 * lerp(top[0], one.0, red)).to_f32()
+            a.plan.sheets[j].pane.pass_g = (0.05 + 0.95 * lerp(top[1], one.1, red)).to_f32()
+            a.plan.sheets[j].pane.pass_b = (0.05 + 0.95 * lerp(top[2], one.2, red)).to_f32()
+        }
+    }
+
+    // Three panels on a page that scrolls under them.
+    let fit = std.f64.min(1.0, (wide - 1.0) / 24.0)
+    a.all[PANELS] = Floater { x: wide * 0.5, y: 3.0 }
+    a.all[PANELS + 1] = Floater { x: 6.0, y: 14.0 }
+    a.all[PANELS + 2] = Floater { x: wide * 0.5, y: high - 5.6 }
+    a.set(PANELS, a.shows(2, a.all[PANELS].x, 5.0), fit)
+    a.set(PANELS + 1, if wide < 34.0 { 0.0 } else { a.shows(2, 9.0, 13.0) }, 1.0)
+    a.set(PANELS + 2, a.shows(2, a.all[PANELS + 2].x, high - 7.0), fit)
+
+    // Drops of clear glass over a world. They run together and part again.
+    let r = if tall { 0.52 } else { 1.0 }
+    let (cx, cy) = if near && a.plates.0 == 3 { (x, y) } else { (wide * 0.5 + 0.9 * (t * 0.4).sin(), high * 0.47 + 0.6 * (t * 0.5).cos()) }
+    a.move_to(DROPS, cx, cy, dt, 26.0)
+    let head = a.all[DROPS]
+    a.move_to(DROPS + 1, head.x + 9.6 * r * (t * 0.5).cos(), head.y + 5.0 * r * (t * 0.5).sin(), dt, 16.0)
+    a.move_to(DROPS + 2, head.x + 8.4 * r * (t * 0.62 + 2.4).cos(), head.y + 7.4 * r * (t * 0.62 + 2.4).sin(), dt, 12.0)
+    let world = a.shows(3, wide * 0.5, high * 0.5)
+    for i in 0..3u64 { a.set(DROPS + i, world, r * (0.3 + 0.7 * world) * (if i == 0 { 1.4 } else { 1.0 })) }
+
+    // The bubble itself.
+    a.all[RING] = Floater { x: a.bubble.0, y: a.bubble.1 }
+    a.set(RING, ring, std.f64.max(a.bubble.2, 0.05) / 10.0)
+    a.plan.sheets[RING].pane.bevel = std.f64.min(2.8, a.bubble.2 * 0.5 + 0.01).to_f32()
+
+    // And one drop that goes where you point.
+    a.move_to(LENS, if near { x } else { a.all[LENS].x }, if near { y } else { a.all[LENS].y }, dt, 320.0)
+    let shown = a.plan.sheets[LENS].pane.present.to_f64()
+    let wants = if near && a.plates.0 != 3 { 1.0 } else { 0.0 }
+    shown = std.f64.clamp(shown + (wants - shown) * (1.0 - (0.0 - dt * 12.0).exp()), 0.0, 1.0)
+    a.set(LENS, shown, 0.4 + 0.6 * shown)
+    a.begun = true
+
+    a.plan.wide = wide
+    a.plan.pose(mut a.scene, 0.0, 1000)
+    // What does not show costs nothing.
+    let kept: Vec<liquid.Pane> = []
+    for p in a.scene.panes { if p.present > 0.003 { kept.push(p) } }
+    a.scene.view.panes = kept.len().to_u32()
+    a.scene.panes = kept
+}

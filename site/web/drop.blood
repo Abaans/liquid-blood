@@ -1,0 +1,358 @@
+/// The drop you hold: where it is, how it is pulled, hit and broken, and where the white ray goes through it.
+///
+/// Its shape comes from how far the page is scrolled and from nothing before that. So scrolling back runs all of it
+/// backwards, and the pieces always find their way home.
+namespace liquid.web
+
+const PULLED: f64 = 0.14
+const HIT: f64 = 0.4
+const BROKEN: f64 = 0.6
+const WHOLE: f64 = 0.94
+
+@derive(Copy)
+struct Piece {
+    /// Its middle in a ball of radius 1, how far it reaches, where it flies and how it turns.
+    x: f64
+    y: f64
+    z: f64
+    reach: f64 = 1.0
+    away: (f64, f64, f64) = trio(0.0)
+    axis: (f64, f64, f64) = trio(0.0)
+    spin: f64 = 0.0
+}
+
+pub struct Drop {
+    time: f64 = 0.0
+    /// How far the page is scrolled through this part, 0 to 1, a little late so that it moves like a weight.
+    at: f64 = 0.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    vx: f64 = 0.0
+    vy: f64 = 0.0
+    lag_x: f64 = 0.0
+    lag_y: f64 = 0.0
+    begun: bool = false
+    pieces: Vec<Piece> = []
+    cuts: Vec<[f64; 4]> = []
+    data: Vec<simd<f32, 4>> = []
+    /// What the page writes beside the glass: where the ray enters, the way out of the glass there, and both angles.
+    entry: (f64, f64) = pair(0.0)
+    normal: (f64, f64) = pair(0.0)
+    angles: (f64, f64) = pair(0.0)
+    met: bool = false
+}
+
+/// What the page tells the drop for one frame.
+@derive(Copy)
+pub struct Hand {
+    pub wide: f64
+    pub high: f64
+    pub scrolled: f64
+    /// The pointer in the drop's own space, and whether it is there: 0 no, 1 near, 2 holding.
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub holds: u32 = 0
+    /// 1 to stand still.
+    pub calm: u32 = 0
+}
+
+fn four(x: f64, y: f64, z: f64, w: f64) -> simd<f32, 4> { liquid.light(x.to_f32(), y.to_f32(), z.to_f32(), w.to_f32()) }
+fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+fn smooth(x: f64, lo: f64, hi: f64) -> f64 {
+    let t = std.f64.clamp((x - lo) / (hi - lo), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+/// A fixed number from 0 to 1 for every `i` and `k`.
+fn chance(i: u64, k: u64) -> f64 {
+    let x = ((i * 7 + k * 131).to_f64() * 12.9898 + 4.1).sin() * 4375.85
+    x - x.floor()
+}
+fn mirror3(a: (f64, f64, f64), s: f64) -> (f64, f64, f64) { (a.0 * s, a.1 * s, a.2 * s) }
+fn unit(a: (f64, f64, f64)) -> (f64, f64, f64) { mirror3(a, 1.0 / std.f64.max((a.0 * a.0 + a.1 * a.1 + a.2 * a.2).sqrt(), 0.000001)) }
+
+const COUNT: u64 = 16
+
+fn pair(x: f64) -> (f64, f64) { (x, x) }
+fn trio(x: f64) -> (f64, f64, f64) { (x, x, x) }
+
+/// Cuts a ball of radius 1 into pieces that fit together with no gap: each holds what is nearer to its middle than to any other.
+fn Drop.shatter(mut d: Drop) {
+    let gold: f64 = 2.399963
+    for i in 0..COUNT {
+        let k = (i.to_f64() + 0.5) / COUNT.to_f64()
+        let y = 1.0 - 2.0 * k
+        let r = (1.0 - y * y).sqrt()
+        let a = gold * i.to_f64() + chance(i, 1) * 0.9
+        let deep = 0.42 + 0.42 * chance(i, 2)
+        let p = Piece { x: a.cos() * r * deep, y: y * deep, z: a.sin() * r * deep }
+        let way = unit((p.x, p.y, p.z * 0.8))
+        p.away = mirror3(way, 0.75 + 1.35 * chance(i, 3))
+        p.axis = unit((chance(i, 4) - 0.5, chance(i, 5) - 0.5, chance(i, 6) - 0.5))
+        p.spin = 1.6 + 3.4 * chance(i, 7)
+        d.pieces.push(p)
+    }
+    for i in 0..COUNT {
+        let p = d.pieces[i]
+        let order: Vec<(f64, u64)> = []
+        for j in 0..COUNT {
+            if j == i { continue }
+            let q = d.pieces[j]
+            let far = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + (q.z - p.z) * (q.z - p.z)
+            order.push((far, j))
+        }
+        order.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+        // The nearest cuts matter. The rest never touch the piece.
+        for m in 0..(PIECE.to_u64() - 4) {
+            let q = d.pieces[order[m].1]
+            let n = unit((q.x - p.x, q.y - p.y, q.z - p.z))
+            d.cuts.push([n.0, n.1, n.2, n.0 * (p.x + q.x) * 0.5 + n.1 * (p.y + q.y) * 0.5 + n.2 * (p.z + q.z) * 0.5])
+        }
+        // How far it reaches, found by asking along many ways out.
+        let reach: f64 = 0.0
+        for m in 0..160u64 {
+            let y = 1.0 - 2.0 * (m.to_f64() + 0.5) / 160.0
+            let r = (1.0 - y * y).sqrt()
+            let a = gold * m.to_f64()
+            let way = (a.cos() * r, y, a.sin() * r)
+            let b = p.x * way.0 + p.y * way.1 + p.z * way.2
+            let t = 0.0 - b + (b * b + 1.0 - (p.x * p.x + p.y * p.y + p.z * p.z)).sqrt()
+            for c in d.cuts.view_of()[i * (PIECE.to_u64() - 4)..(i + 1) * (PIECE.to_u64() - 4)] {
+                let slope = c[0] * way.0 + c[1] * way.1 + c[2] * way.2
+                let room = c[3] - (c[0] * p.x + c[1] * p.y + c[2] * p.z)
+                if slope > 0.0001 { t = std.f64.min(t, room / slope) }
+            }
+            reach = std.f64.max(reach, t)
+        }
+        d.pieces[i].reach = reach * 1.06
+    }
+}
+
+/// How big the drop is and where it rests, on a page of this shape.
+fn home(aspect: f64, at: f64) -> (f64, f64, f64) {
+    let lies = aspect < 0.9
+    let (x, y, r): (f64, f64, f64) = if lies { (aspect * 0.12, 0.36, std.f64.min(aspect * 0.62, 0.36)) } else { (std.f64.min(aspect * 0.27, 0.62), 0.13, std.f64.min(0.56, aspect * 0.36)) }
+    let go = smooth(at, 0.05, 0.17)
+    (lerp(x, 0.0, go), lerp(y, 0.08, go), r)
+}
+
+pub fn Drop.step(mut d: Drop, dt: f64, hand: Hand) {
+    if d.pieces.is_empty() { d.shatter() }
+    let aspect = hand.wide / std.f64.max(hand.high, 1.0)
+    let step = std.f64.clamp(dt, 0.0, 0.05)
+    if hand.calm == 0 { d.time += step }
+    d.at = if d.begun && hand.calm == 0 { d.at + (hand.scrolled - d.at) * (1.0 - (0.0 - step * 11.0).exp()) } else { hand.scrolled }
+    let (hx, hy, r) = home(aspect, d.at)
+    let calm_y = hy + 0.009 * (d.time * 0.8).sin()
+    let (tx, ty) = (hx, calm_y)
+    let whole = d.at < PULLED || d.at > WHOLE
+    if hand.holds == 2 && whole {
+        tx = hand.x
+        ty = hand.y
+    } else if hand.holds > 0 {
+        let k = if whole { 0.3 } else { 0.08 }
+        tx = hx + (hand.x - hx) * k * 0.5
+        ty = calm_y + (hand.y - calm_y) * k
+    }
+    if !d.begun {
+        d.begun = true
+        d.x = hx
+        d.y = hy
+        d.lag_x = hx
+        d.lag_y = hy
+    }
+    let left = step
+    while left > 0.0 {
+        let h = std.f64.min(left, 1.0 / 240.0)
+        left -= h
+        let (stiff, damp): (f64, f64) = if hand.holds == 2 { (190.0, 19.0) } else { (60.0, 10.0) }
+        d.vx += ((tx - d.x) * stiff - d.vx * damp) * h
+        d.vy += ((ty - d.y) * stiff - d.vy * damp) * h
+        d.x += d.vx * h
+        d.y += d.vy * h
+        d.lag_x += (d.x - d.lag_x) * h * 13.0
+        d.lag_y += (d.y - d.lag_y) * h * 13.0
+    }
+    d.fill(aspect, r, hand)
+}
+
+fn Drop.ball(mut d: Drop, i: u64, x: f64, y: f64, z: f64, r: f64) { d.data[BALLS.to_u64() + i] = four(x, y, z, r) }
+
+fn Drop.fill(mut d: Drop, aspect: f64, r: f64, hand: Hand) {
+    if d.data.is_empty() { for _ in 0..(PIECES + PIECE * 16) { d.data.push(liquid.even(0.0)) } }
+    let at = d.at
+    let room = std.f64.min(1.0, aspect * 0.72)
+    let balls: u64 = 2
+    let pieces: u64 = 0
+    let k: f64 = 0.05
+    // Half the size of the box all of it fits in.
+    let box_ = (r * 1.12, r * 1.12, r * 1.12)
+    let sheet = pair(0.0)
+    let ripple = 0.0035
+    // At rest, and moving: a second ball hangs behind the first, so fast drops grow a tail.
+    let (lx, ly) = (std.f64.clamp(d.lag_x - d.x, 0.0 - r, r), std.f64.clamp(d.lag_y - d.y, 0.0 - r, r))
+    d.ball(0, d.x, d.y, 0.0, r)
+    d.ball(1, d.x + lx, d.y + ly, 0.0, r * 0.82)
+    box_ = (box_.0 + lx.abs(), box_.1 + ly.abs(), box_.2)
+    if at > PULLED && at < HIT {
+        // Two hands of nothing pull it apart. The middle gets thin, breaks, and both halves come home.
+        let q = (at - PULLED) / (HIT - PULLED)
+        let u = smooth(q, 0.0, 0.62) * (1.0 - smooth(q, 0.76, 1.0))
+        let long = room * 0.98 * u
+        let end = r * (1.0 - 0.36 * u)
+        k = 0.05 + 0.16 * smooth(u, 0.05, 0.5)
+        d.ball(0, d.x - long, d.y, 0.0, end)
+        d.ball(1, d.x + long, d.y, 0.0, end * 0.94)
+        balls = 13
+        let snap = smooth(q, 0.52, 0.62)
+        for i in 0..11u64 {
+            let t = (i.to_f64() + 1.0) / 12.0 * 2.0 - 1.0
+            let waist = lerp(r * 0.8, r * (0.07 + 0.2 * t * t * t * t), smooth(u, 0.0, 0.7))
+            // What is left of the thread pulls together into small drops.
+            let bead = if i == 5 { 0.085 } else if i == 3 || i == 8 { 0.05 } else { -0.3 }
+            d.ball(2 + i, d.x + t * long * 0.9, d.y + 0.012 * (d.time * 2.0 + t * 5.0).sin() * u, 0.0, lerp(waist, r * bead * 1.6, snap))
+        }
+        if snap > 0.0 { k = lerp(k, 0.07, snap) }
+        box_ = (long + r * 1.15, r * 1.15, r * 1.15)
+    } else if at >= HIT && at < BROKEN {
+        // It is hit head on and opens into a sheet with a crown of beads.
+        let q = (at - HIT) / (BROKEN - HIT)
+        let u = smooth(q, 0.04, 0.42) * (1.0 - smooth(q, 0.56, 0.97))
+        let wide = room * 0.84 * u
+        k = 0.05 + 0.09 * smooth(u, 0.0, 0.3)
+        d.ball(0, d.x, d.y, 0.0, lerp(r, -0.2, smooth(u, 0.0, 0.5)))
+        balls = 28
+        for i in 0..27u64 {
+            let out = i >= 19
+            let a = if out { (i - 19).to_f64() / 8.0 * 6.283 + chance(i, 12) } else { (i.to_f64() + 0.75 * (chance(i, 11) - 0.5)) / 19.0 * 6.283 }
+            let far = wide * (if out { 1.1 + 0.26 * chance(i, 9) } else { 1.0 + 0.035 * (a * 3.0 + d.time).sin() + 0.05 * chance(i, 10) })
+            let size = if out { 0.016 + 0.028 * chance(i, 8) * chance(i, 7) } else { 0.026 + 0.046 * chance(i, 8) }
+            d.ball(1 + i, d.x + a.cos() * far, d.y + a.sin() * far, 0.06 * u * (a * 2.0).sin(), lerp(r * 0.5, size, smooth(u, 0.0, 0.5)))
+        }
+        sheet = (wide * 0.98, lerp(r * 0.5, 0.02, smooth(u, 0.0, 0.5)))
+        ripple = 0.0035 - 0.001 * u
+        let deep = std.f64.max(lerp(r, -0.2, smooth(u, 0.0, 0.5)), lerp(r * 0.5, 0.08, smooth(u, 0.0, 0.5))) + 0.06 * u + 0.04
+        let far = std.f64.max(wide * 1.42 + 0.1, deep) + r * 0.6 * (1.0 - smooth(u, 0.0, 0.5))
+        box_ = (far, far, deep)
+    } else if at >= BROKEN && at <= WHOLE {
+        // Hard as glass, and broken. Every piece hangs in the air. Then all of it runs backwards.
+        let q = (at - BROKEN) / (WHOLE - BROKEN)
+        let u = (1.0 - (0.0 - 9.0 * smooth(q, 0.05, 0.6)).exp()) * (1.0 - smooth(q, 0.6, 0.95))
+        if u > 0.002 {
+            pieces = COUNT
+            box_ = trio(0.0)
+            for i in 0..COUNT {
+                let p = d.pieces[i]
+                let far = r * u * (0.9 + 0.2 * smooth(q, 0.05, 0.6)) * room
+                let (cx, cy, cz) = (d.x + p.x * r + p.away.0 * far, d.y + p.y * r + p.away.1 * far, p.z * r + p.away.2 * far * 0.7)
+                // A pointer pushes them out of its way.
+                if hand.holds > 0 {
+                    let (gx, gy) = (cx - hand.x, cy - hand.y)
+                    let near = (gx * gx + gy * gy).sqrt()
+                    let push = 0.22 * u * (0.0 - near * near * 9.0).exp() / std.f64.max(near, 0.05)
+                    cx += gx * push
+                    cy += gy * push
+                }
+                let angle = p.spin * u + d.time * 0.22 * u * (if i % 2 == 0 { 1.0 } else { -1.0 })
+                let (s, c) = angle.sin_cos()
+                let (x, y, z) = p.axis
+                let v = 1.0 - c
+                let base = PIECES.to_u64() + i * PIECE.to_u64()
+                d.data[base] = four(cx, cy, cz, p.reach * r)
+                d.data[base + 1] = four(c + x * x * v, x * y * v + z * s, x * z * v - y * s, p.x * r)
+                d.data[base + 2] = four(x * y * v - z * s, c + y * y * v, y * z * v + x * s, p.y * r)
+                d.data[base + 3] = four(x * z * v + y * s, y * z * v - x * s, c + z * z * v, p.z * r)
+                for m in 0..(PIECE.to_u64() - 4) {
+                    let cut = d.cuts[i * (PIECE.to_u64() - 4) + m]
+                    d.data[base + 4 + m] = four(cut[0], cut[1], cut[2], cut[3] * r - 0.004 * smooth(u, 0.0, 0.05))
+                }
+                let more = p.reach * r
+                box_ = (std.f64.max(box_.0, (cx - d.x).abs() + more), std.f64.max(box_.1, (cy - d.y).abs() + more), std.f64.max(box_.2, cz.abs() + more))
+            }
+        }
+    }
+    let floor_y = -0.92
+    // The ray meets a resting drop at 45 degrees, which bends to 29.2 inside.
+    let (_, hy, _) = home(aspect, at)
+    let ray_y = hy + r * 0.7071
+    let shows = 1.0 - smooth(at, PULLED * 0.75, PULLED * 1.15) + smooth(at, WHOLE - 0.03, WHOLE + 0.03)
+    let glow = 0.72 + 0.28 * smooth(at, 0.0, PULLED) - 0.35 * smooth(at, BROKEN - 0.04, BROKEN + 0.03) * (1.0 - smooth(at, WHOLE - 0.1, WHOLE))
+    let run = if hand.calm == 1 { 90.0 } else { d.time * 2.6 - 0.5 }
+    d.data[0] = four(hand.wide, hand.high, d.time, 0.0)
+    d.data[1] = four(box_.0, box_.1, box_.2, aspect + 0.3)
+    d.data[3] = four(balls.to_f64(), pieces.to_f64(), k, r)
+    d.data[8] = four(glow * 0.62, floor_y, shows, 0.0)
+    d.data[9] = four(sheet.0, d.x, d.y, sheet.1)
+    d.data[10] = four(0.0, 0.0, ripple, run)
+    d.data[2] = four(d.x, d.y, 0.0, 0.0)
+    d.data[4] = four(9.0, ray_y, ray_y, 0.0)
+    d.met = false
+    let land = pair(0.0)
+    if shows > 0.0 { land = d.follow(aspect, ray_y, floor_y) }
+    d.data[11] = four(d.x + r * 0.35, (1.0 - smooth(at, 0.2, 0.3) * 0.5) * std.f64.clamp(1.2 - (d.y - floor_y) * 0.55, 0.15, 1.0), land.0, land.1)
+}
+
+/// Sends the white ray through the glass, once as red light and once as violet, which turns more. The two are further apart
+/// than in real glass, so that an eye can see it.
+fn Drop.follow(mut d: Drop, aspect: f64, ray_y: f64, floor_y: f64) -> (f64, f64) {
+    let start = four(0.0 - aspect - 0.3, ray_y, 0.0, 0.0)
+    let way = four(1.0, 0.0, 0.0, 0.0)
+    let p = start
+    let t: f64 = 0.0
+    let hit = false
+    for _ in 0..160u64 {
+        p = start + way * liquid.even(t.to_f32())
+        let f = far_at(d.data, ALL, p).to_f64()
+        if f < 0.0006 {
+            hit = true
+            break
+        }
+        t += std.f64.max(f * 0.95, 0.0004)
+        if t > aspect * 2.0 + 0.6 { break }
+    }
+    if !hit { return (0.0, 0.0) }
+    let n = out_of(d.data, ALL, p)
+    let ex = liquid.lane(p, 0).to_f64()
+    let ey = liquid.lane(p, 1).to_f64()
+    let ends: [(f64, f64, f64, f64); 2] = [(0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 1.0, 0.0)]
+    let inner: [(f64, f64); 2] = [(1.0, 0.0), (1.0, 0.0)]
+    let lands: [f64; 2] = [0.0, 0.0]
+    let lit = true
+    for i in 0..2u64 {
+        let index: f32 = if i == 0 { 1.415 } else { 1.485 }
+        let e = turned(way, n, 1.0 / index)
+        inner[i] = (liquid.lane(e, 0).to_f64(), liquid.lane(e, 1).to_f64())
+        let q = p - n * liquid.even(0.005)
+        let s: f64 = 0.0
+        let w = q
+        for _ in 0..160u64 {
+            w = q + e * liquid.even(s.to_f32())
+            let f = 0.0 - far_at(d.data, ALL, w).to_f64()
+            if f < 0.0005 { break }
+            s += std.f64.max(f * 0.95, 0.0006)
+        }
+        let m = out_of(d.data, ALL, w) * liquid.even(-1.0)
+        let gone = turned(e, m, index)
+        if liquid.lane(gone, 0) == 0.0 && liquid.lane(gone, 1) == 0.0 {
+            gone = mirrored(e, m)
+            lit = false
+        }
+        let (x, y, gx, gy) = (liquid.lane(w, 0).to_f64(), liquid.lane(w, 1).to_f64(), liquid.lane(gone, 0).to_f64(), liquid.lane(gone, 1).to_f64())
+        ends[i] = (x, y, gx, gy)
+        if gy < -0.02 { lands[i] = x + (floor_y - y) / gy * gx } else { lit = false }
+    }
+    d.data[4] = four(ex, ey, ray_y, 1.0)
+    d.data[5] = four(inner[0].0, inner[0].1, inner[1].0, inner[1].1)
+    d.data[6] = four(ends[0].0, ends[0].1, ends[0].2, ends[0].3)
+    d.data[7] = four(ends[1].0, ends[1].1, ends[1].2, ends[1].3)
+    d.met = true
+    d.entry = (ex, ey)
+    d.normal = (liquid.lane(n, 0).to_f64(), liquid.lane(n, 1).to_f64())
+    let one = std.f64.clamp(0.0 - d.normal.0, 0.0, 1.0)
+    let sine = (1.0 - one * one).sqrt()
+    d.angles = (sine.asin() * 180.0 / std.f64.PI, (sine / 1.45).asin() * 180.0 / std.f64.PI)
+    if !lit { return (0.0, 0.0) }
+    let (x, y) = (liquid.lane(d.data[2], 0), liquid.lane(d.data[2], 1))
+    let arrives = ex + aspect + 0.3 + 2.0 < liquid.lane(d.data[10], 3).to_f64()
+    d.data[2] = liquid.light(x, y, liquid.lane(d.data[2], 2), if arrives { 1.0 } else { 0.0 })
+    (lands[0], lands[1])
+}

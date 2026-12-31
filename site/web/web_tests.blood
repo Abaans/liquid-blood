@@ -1,0 +1,27 @@
+/// Checks what the page counts on.
+namespace liquid.web
+
+fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() < by }
+
+test "a ray that meets the drop at 45 degrees goes on at 29.2, and the drop is whole again at the end" {
+    let d = Drop {}
+    for _ in 0..200u64 { d.step(1.0 / 60.0, Hand { wide: 1440.0, high: 810.0, scrolled: 0.0 }) }
+    assert(d.met)
+    assert(near(d.angles.0, 45.0, 2.5) && near(d.angles.1, 29.2, 1.5))
+    // Broken, no piece has gone missing. Scrolled on, it is one ball again.
+    for _ in 0..200u64 { d.step(1.0 / 60.0, Hand { wide: 1440.0, high: 810.0, scrolled: 0.76 }) }
+    assert(liquid.lane(d.data[3], 1) == 16.0)
+    for _ in 0..200u64 { d.step(1.0 / 60.0, Hand { wide: 1440.0, high: 810.0, scrolled: 1.0 }) }
+    assert(liquid.lane(d.data[3], 1) == 0.0)
+    assert(d.met)
+}
+
+test "each of the four parts shows its own glass, and nothing else" {
+    let a = Any.new()?
+    let parts: [(f64, u32, u64); 4] = [(0.02, 0, 1), (0.36, 1, 12), (0.6, 2, 3), (0.95, 3, 3)]
+    for (at, first, sheets) in parts {
+        for _ in 0..90u64 { a.step(1.0 / 60.0, 42.7, at, 0.0, 0.0, false, false) }
+        assert(a.plates.0 == first && a.plates.1 == first)
+        assert(a.scene.panes.len() == sheets)
+    }
+}

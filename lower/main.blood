@@ -1,4 +1,5 @@
 /// Writes the Metal form of a shader kept in Blood: `lower shade.blood kernel.blood`.
+/// With `--web` it writes what the website needs: `lower --web shade.blood light.blood shaders.blood pack.blood`.
 namespace liquid.lower
 
 /// The words of `glass/words.blood` in Metal, which already has most of them.
@@ -34,12 +35,78 @@ kernel void glass_tiles(device const Tile *tiles [[buffer(0)]], device const Pan
 }
 """
 
+/// The same words for a browser. Buffers are pictures there, read one pixel at a time.
+const WEB_WORDS: str = """
+#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+precision highp sampler2D;
+uniform usampler2D rows;
+uniform sampler2D store;
+uniform sampler2D plate_a;
+uniform sampler2D plate_b;
+uniform vec4 cover_a;
+uniform vec4 cover_b;
+uniform vec4 bubble;
+uniform vec2 size;
+out vec4 answer;
+vec4 light(float r, float g, float b, float a) { return vec4(r, g, b, a); }
+vec4 even(float x) { return vec4(x); }
+float lane(vec4 v, uint i) { return v[i]; }
+vec4 blend(vec4 a, vec4 b, float t) { return a + (b - a) * t; }
+float least(float a, float b) { return min(a, b); }
+float most(float a, float b) { return max(a, b); }
+float within(float x, float lo, float hi) { return clamp(x, lo, hi); }
+float fields_at(uint i) { return texelFetch(store, ivec2(i % 2048u, i / 2048u), 0).r; }
+vec4 data_at(uint i) { return texelFetch(store, ivec2(i, 0), 0); }
+vec4 screen(vec3 v) {
+    vec3 c = clamp(v, 0.0, 1.0);
+    vec3 e = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-6)), vec3(0.4166667)) - 0.055, step(0.0031308, c));
+    float n = fract(52.982918 * fract(0.06711056 * gl_FragCoord.x + 0.00583715 * gl_FragCoord.y));
+    return vec4(floor(e * 255.0 + n) / 255.0, 1.0);
+}
+"""
+
+/// What lies behind the glass on the page: one picture, and inside a round window the next one. Browsers keep pictures at
+/// every half size themselves.
+const PLATES: str = """
+Pane panes_at(uint i) { return Pane_row(int(i) + 1); }
+vec4 plate(sampler2D from, vec4 cover, float x, float y, float wide) {
+    vec2 uv = vec2(x, y) * cover.xy + cover.zw;
+    return vec4(textureLod(from, uv, log2(max(wide * cover.y * float(textureSize(from, 0).y) / 0.75, 1.0))).rgb, 1.0);
+}
+vec4 back_light(View view, float x, float y, float wide) {
+    if (cover_a.x == 0.0) {
+        float t = clamp(y / view.height, 0.0, 1.0);
+        return vec4(mix(vec3(view.back_top_r, view.back_top_g, view.back_top_b), vec3(view.back_low_r, view.back_low_g, view.back_low_b), t), 1.0) * view.back;
+    }
+    float far = length(vec2(x, y) - bubble.xy) - bubble.z;
+    float part = clamp(0.5 - far / (2.0 * view.unit), 0.0, 1.0);
+    if (bubble.z <= 0.0 || part <= 0.0) return plate(plate_a, cover_a, x, y, wide);
+    if (part >= 1.0) return plate(plate_b, cover_b, x, y, wide);
+    return mix(plate(plate_a, cover_a, x, y, wide), plate(plate_b, cover_b, x, y, wide), part);
+}
+"""
+
+const GLASS_ENTRY: str = """
+void main() {
+    vec4 v = glass_pixel(View_row(0), gl_FragCoord.x, size.y - gl_FragCoord.y);
+    answer = screen(v.rgb);
+}
+"""
+
+const LIGHT_ENTRY: str = """
+void main() { answer = screen(light_pixel(gl_FragCoord.x, size.y - gl_FragCoord.y).rgb); }
+"""
+
 pub fn main() -> u8 {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } { run() }
 }
 
 fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
+    if args.len() == 5 && args[0] == "--web" { return for_web(args[1..]) }
     if args.len() != 2 {
         std.sys.Stdio.eprintln("usage: lower SHADER.blood OUT.blood")
         return 2
@@ -52,4 +119,25 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let file = "/// Made from `glass/shade.blood` by `lower`. Do not edit it: edit the shader and run `scripts/shader.sh`.\nnamespace liquid.metal\n\npub const GLASS: str = r#\"$made\"#\n"
     std.sys.write_text(args[1], file) catch { _ => return 2 }
     0
+}
+
+fn for_web(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let glass = std.sys.Fs.read_text(args[0]) catch { _ => return 2 }
+    let scene = std.sys.Fs.read_text(args[1]) catch { _ => return 2 }
+    let which = args[0].clone()
+    try {
+        let one = web(glass, WEB_WORDS, "$PLATES$GLASS_ENTRY", ["back_light", "under_step", "texel"])?
+        // The prototypes of what `PLATES` brings have to stand before the glass that calls them.
+        one = one.replace("vec4 glass_pixel(View view, float px, float py);\n", "vec4 glass_pixel(View view, float px, float py);\nPane panes_at(uint i);\nvec4 back_light(View view, float x, float y, float wide);\n")
+        let packs = packers(glass, 64)?
+        which = args[1].clone()
+        let two = web(scene, WEB_WORDS, LIGHT_ENTRY, [])?
+        let note = "/// Made by `lower --web`. Do not edit it: edit the shaders and run `scripts/shader.sh`.\n"
+        std.sys.write_text(args[2], "${note}namespace liquid.site\n\npub const GLASS: str = r#\"$one\"#\n\npub const LIGHT: str = r#\"$two\"#\n") catch { _ => return 2 }
+        std.sys.write_text(args[3], "${note}namespace liquid.web\n$packs") catch { _ => return 2 }
+        0
+    } catch { Refused { line, why } => {
+        std.sys.Stdio.eprintln("$which:$line: $why")
+        1
+    } }
 }
