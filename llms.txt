@@ -8,6 +8,9 @@ Install (macOS on Apple silicon, Linux on x86-64):
 
 Then: liquid-blood new drop.glass; liquid-blood draw drop.glass --size 512 -o drop.png; liquid-blood film drop.glass -o film.png; liquid-blood mcp
 
+- [How to add liquid glass to a website](https://liquidblood.abaans.dev/liquid-glass-website/)
+- [Liquid glass for AI agents: skill and MCP server](https://liquidblood.abaans.dev/liquid-glass-mcp/)
+- [How to make liquid glass icons from SVG](https://liquidblood.abaans.dev/liquid-glass-icons/)
 - [Guide to scenes](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/guide.md)
 - [Agent skill](https://raw.githubusercontent.com/Abaans/liquid-blood/main/skills/liquid-blood/SKILL.md)
 - [Benchmark](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/benchmark.md)
