@@ -11,6 +11,8 @@
   <a href="docs/benchmark.md">Benchmark</a>
 </p>
 
+<p align="center"><a href="https://bloodbuilds.com/tools/liquid-blood?ref=badge"><img src="https://bloodbuilds.com/badge/liquid-blood/rank.svg" alt="Liquid Blood on BloodBuilds" height="28"></a></p>
+
 **Liquid Blood is a free, open source liquid glass renderer for humans and AI agents.** You write a few lines of text. It draws glass that overlaps, fuses, moves and bends what is behind it, as a PNG, an animated PNG or video frames for any website or app.
 
 It has a command, an agent skill and an MCP server, and it uses 20 times less processor time a frame than Chrome ([how we measured](#how-fast)). All of it is written in [Blood](https://blood-lang.org), from the outlines to the window, with no web view and no browser engine.
