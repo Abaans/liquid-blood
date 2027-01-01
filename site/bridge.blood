@@ -234,7 +234,7 @@ document.addEventListener("click", async ev => {
 })
 
 // The race. One second here is a thousandth of a second there.
-const race = document.querySelector("#race"), LONG = 4410
+const race = document.querySelector("#race"), LONG = 4130
 const lanes = [...race.querySelectorAll("[data-ms]")].map(el => {
   const ms = +el.dataset.ms * 1000, track = el.querySelector(".track"), n = Math.floor(LONG / ms + .01), drops = []
   for (let i = 1; i <= n; i++) { const d = document.createElement("i"); d.style.left = Math.min(100, i * ms / LONG * 100) + "%"; track.append(d); drops.push(d) }
