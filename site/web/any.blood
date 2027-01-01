@@ -1,4 +1,4 @@
-/// Glass over four things: a printed letter, icons, a screen and a whole world. Scrolling moves from one to the next, and
+/// Glass over four things: a printed letter, icons, a screen that shows the time, and a whole world. Scrolling moves from one to the next, and
 /// each new one arrives inside a round bubble of glass that grows until it is all there is.
 namespace liquid.web
 
@@ -15,10 +15,11 @@ fn first() -> (u32, u32) { (0, 0) }
 
 const ICONS: u64 = 6
 const LETTER_AT: u64 = 12
-const PANELS: u64 = 13
-const DROPS: u64 = 16
-const RING: u64 = 19
-const LENS: u64 = 20
+const CLOCK: u64 = 13
+const PLAYER: u64 = 18
+const DROPS: u64 = 19
+const RING: u64 = 22
+const LENS: u64 = 23
 
 pub struct Any {
     pub plan: liquid.Plan = liquid.Plan {}
@@ -26,6 +27,9 @@ pub struct Any {
     all: Vec<Floater> = []
     /// The colour every sheet was given, top and bottom.
     own: Vec<([f64; 3], [f64; 3])> = []
+    /// How wide each part of the clock is. A part that is not there has no width.
+    spans: Vec<f64> = []
+    dated: f64 = 0.0
     time: f64 = 0.0
     begun: bool = false
     pub plates: (u32, u32) = first()
@@ -43,7 +47,16 @@ glass $name $front body 0.2 hide 0.12 bevel 1.7 bend 2.2 frost 0.12 rim 0.1 rim-
 """
 }
 
-fn words() -> str {
+/// One part of the clock, cut from thick clear glass.
+fn part(name: str, shape: str) -> str {
+    """
+
+glass $name #ffe3e5 #ff9aa2 body 0.07 hide 0.03 frost 0.01 rim-top 2 rim-low 1.1 rim-side 0.55 sheen 0.14 shade 0.5 stain 0
+$shape
+"""
+}
+
+fn words(clock: [u64; 4]) -> str {
     let s = "canvas 24 24\n"
     s.push(icon("heart", HEART, "#5a83ff #0a2bd8", "#3f6bff #0b2ed0"))
     s.push(icon("camera", CAMERA, "#ffd23e #c98a00", "#ffd84f #d79a08"))
@@ -54,12 +67,15 @@ fn words() -> str {
     s.push("""
 glass letter #ff4a58 #c20a20 body 0.07 hide 0.04 bevel 1.9 bend 2.1 frost 0.01 rim 0.1 rim-top 1.5 rim-low 0.7 rim-side 0.4 sheen 0.1 drop 1.2 soft 1.8 shade 0.5 stain 0.1
   path $LETTER
-glass bar #ffffff #d9c9c9 body 0.06 hide 0.3 bevel 1.1 bend 2.6 frost 0.34 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
-  rect 0.5 10.3 23 3.4 1.7
-glass side #ffffff #d9c9c9 body 0.05 hide 0.34 bevel 1.2 bend 2.8 frost 0.4 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
-  rect 7.6 4 8.8 16 1.7
-glass player #ffffff #d9c9c9 body 0.06 hide 0.3 bevel 1.3 bend 3 frost 0.3 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.5 soft 1.4 shade 0.35 stain 0
-  rect 2 9.9 20 4.2 2.1
+""")
+    for i in 0..4u64 {
+        if i == 2 { s.push(part("colon", "  circle 12 7.6 2.1\n  circle 12 16.4 2.1")) }
+        s.push(part("digit$i", "  path ${DIGITS[clock[i] % 10].0}"))
+    }
+    s.push("""
+
+glass player #ffe9ea #d98a90 body 0.05 hide 0.2 bevel 1.3 bend 3 frost 0.34 rim 0.07 rim-top 1.3 rim-low 0.8 rim-side 0.28 drop 0.6 soft 1.8 shade 0.4 stain 0
+  rect 3.5 10.2 17 3.6 1.8
 glass one #ffd9dc #ff8a94 body 0 hide 0.02 bevel 4.4 bend 7.6 frost 0.01 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.006 drop 0.2 soft 1 shade 0.1 fuse 3
   circle 12 12 4
 glass two #ffd9dc #ff8a94 body 0 hide 0.02 bevel 2.7 bend 4.4 frost 0.01 rim 0.09 rim-top 1.5 rim-low 0.8 rim-side 0.4 sheen 0.006 drop 0.2 soft 1 shade 0.1 fuse 3
@@ -74,13 +90,18 @@ glass lens #ffffff #ffb0b6 body 0 hide 0 bevel 2.1 bend 3.5 frost 0.01 rim 0.08 
     s
 }
 
-/// How much of a panel shows.
-pub fn Any.panel(a: Any, i: u64) -> f64 { a.plan.sheets[PANELS + i].pane.present.to_f64() }
+/// How much of the date over the clock shows, and of what the player says.
+pub fn Any.panel(a: Any, i: u64) -> f64 { if i == 0 { a.dated } else { a.plan.sheets[PLAYER].pane.present.to_f64() } }
 
-pub fn Any.new() -> Any fails { liquid.Wrong } {
+/// `clock` is the time as four digits. A first digit of 10 is left out.
+pub fn Any.new(clock: [u64; 4]) -> Any fails { liquid.Wrong } {
     let a = Any {}
-    a.plan = liquid.Plan.read(words())?
+    a.plan = liquid.Plan.read(words(clock))?
     a.plan.make(mut a.scene, 480)
+    for i in 0..4u64 {
+        if i == 2 { a.spans.push(4.2) }
+        a.spans.push(if clock[i] > 9 { 0.0 } else { DIGITS[clock[i]].1 })
+    }
     a.plan.sheets[LETTER_AT].pane.pass_g = 0.42
     a.plan.sheets[LETTER_AT].pane.pass_b = 0.44
     for s in a.plan.sheets {
@@ -91,19 +112,13 @@ pub fn Any.new() -> Any fails { liquid.Wrong } {
 }
 
 /// The plates and their sizes in pixels.
-const PLATES: [(f64, f64); 4] = [(2880.0, 1980.0), (1600.0, 1000.0), (1600.0, 2667.0), (1600.0, 900.0)]
+const PLATES: [(f64, f64); 4] = [(2880.0, 1980.0), (1600.0, 1000.0), (1920.0, 1080.0), (1600.0, 900.0)]
 
 /// Lays plate `i` over the canvas: what to multiply and add to get from canvas units to the plate, 0 to 1 each way.
 fn cover(i: u64, wide: f64, high: f64, q: f64, mx: f64, my: f64) -> [f64; 4] {
     let (pw, ph) = PLATES[i]
-    if i == 2 {
-        // A page scrolls.
-        let across = if wide < high * 0.9 { wide * 2.1 } else { wide }
-        let down = across * ph / pw
-        let gone = std.f64.clamp((q - 1.75) / 1.5, 0.0, 1.0)
-        return [1.0 / across, 1.0 / down, if across > wide { 0.012 } else { 0.0 }, 0.02 + gone * std.f64.max(1.0 - high / down - 0.03, 0.0)]
-    }
-    let near = 1.07
+    // The wave on the screen keeps coming.
+    let near = if i == 2 { 1.07 + 0.13 * smooth(q, 1.7, 3.3) } else { 1.07 }
     let k = std.f64.max(wide / pw, high / ph) * near
     let (sx, sy) = (1.0 / (k * pw), 1.0 / (k * ph))
     // It moves a little against the pointer, so there is air between it and the glass.
@@ -127,13 +142,14 @@ fn Any.move_to(mut a: Any, i: u64, x: f64, y: f64, dt: f64, stiff: f64) {
     a.all[i] = f
 }
 
-/// How much of a thing at x, y of part `k` shows, while the bubble carries part `b` in over part `a`.
-fn Any.shows(a: Any, k: u32, x: f64, y: f64) -> f64 {
+/// How much of a thing at x, y of part `k` shows, while the bubble carries part `b` in over part `a`. A thing that reaches
+/// `size` to its sides comes only when the bubble holds all of it, and goes as soon as the next one touches it.
+fn Any.shows(a: Any, k: u32, x: f64, y: f64, size: f64 = 0.0) -> f64 {
     let (bx, by, r) = a.bubble
     let far = ((x - bx) * (x - bx) + (y - by) * (y - by)).sqrt()
     let (from, to) = a.plates
     if from == to { return if k == from { 1.0 } else { 0.0 } }
-    if k == to { smooth(r - far, 0.0, 4.0) } else if k == from { 1.0 - smooth(r - far, -1.5, 1.0) } else { 0.0 }
+    if k == to { smooth(r - far - size, 0.0, 4.0) } else if k == from { 1.0 - smooth(r - far + size, -1.5, 1.0) } else { 0.0 }
 }
 
 fn Any.set(mut a: Any, i: u64, present: f64, scale: f64, turn: f64 = 0.0, flip: f64 = 0.0) {
@@ -228,14 +244,38 @@ pub fn Any.step(mut a: Any, dt_in: f64, wide: f64, at: f64, x: f64, y: f64, near
         }
     }
 
-    // Three panels on a page that scrolls under them.
-    let fit = std.f64.min(1.0, (wide - 1.0) / 24.0)
-    a.all[PANELS] = Floater { x: wide * 0.5, y: 3.0 }
-    a.all[PANELS + 1] = Floater { x: 6.0, y: 14.0 }
-    a.all[PANELS + 2] = Floater { x: wide * 0.5, y: high - 5.6 }
-    a.set(PANELS, a.shows(2, a.all[PANELS].x, 5.0), fit)
-    a.set(PANELS + 1, if wide < 34.0 { 0.0 } else { a.shows(2, 9.0, 13.0) }, 1.0)
-    a.set(PANELS + 2, a.shows(2, a.all[PANELS + 2].x, high - 7.0), fit)
+    // The time in glass. Each part floats on its own and makes a little room for the pointer.
+    let gap: f64 = 2.3
+    let line = 0.0 - gap
+    for w in a.spans { if w > 0.0 { line += w + gap } }
+    let k = std.f64.min(0.47, (wide - 1.6) / line)
+    let left = wide * 0.5 - line * k * 0.5
+    let mid = high * (if tall { 0.33 } else { 0.4 })
+    for i in 0..5u64 {
+        let w = a.spans[i]
+        let hx = left + w * k * 0.5
+        let hy = mid + 0.4 * k * (t * 0.9 + i.to_f64() * 1.3).sin()
+        if w > 0.0 { left += (w + gap) * k }
+        if near {
+            let (gx, gy) = (hx - x, hy - y)
+            let push = 0.12 * (0.0 - (gx * gx + gy * gy) / 40.0).exp()
+            hx += gx * push
+            hy += gy * push
+        }
+        a.move_to(CLOCK + i, hx, hy, dt, 60.0)
+        let show = if w > 0.0 { a.shows(2, a.all[CLOCK + i].x, a.all[CLOCK + i].y, 9.0 * k) } else { 0.0 }
+        a.set(CLOCK + i, show, k * (0.7 + 0.3 * show), a.all[CLOCK + i].vx * 0.5)
+        // Small glass is thin glass.
+        a.plan.sheets[CLOCK + i].pane.bevel = (k * 3.6).to_f32()
+        a.plan.sheets[CLOCK + i].pane.bend = (k * 6.6).to_f32()
+        a.plan.sheets[CLOCK + i].pane.rim = (k * 0.2).to_f32()
+        a.plan.sheets[CLOCK + i].pane.drop = (k * 2.0).to_f32()
+        a.plan.sheets[CLOCK + i].pane.soft = (k * 4.5).to_f32()
+    }
+    let fit = std.f64.min(1.0, (wide - 1.0) / 17.0)
+    a.all[PLAYER] = Floater { x: wide * 0.5, y: high * 0.755 }
+    a.dated = a.shows(2, wide * 0.5, 2.9, 3.0)
+    a.set(PLAYER, a.shows(2, a.all[PLAYER].x, a.all[PLAYER].y, 7.0 * fit), fit)
 
     // Drops of clear glass over a world. They run together and part again.
     let r = if tall { 0.52 } else { 1.0 }

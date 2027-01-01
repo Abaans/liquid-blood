@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/mark.png" width="160" alt="The mark: two drops of red glass, the small one bending the edge of the big one"></p>
 
-<p align="center"><img src="docs/images/hero.png" alt="The words liquid blood in dark red glass, with heavy feet, sagging bowls and one drip from the q"></p>
+<p align="center"><img src="docs/images/banner.webp" width="1920" alt="The name liquid blood in thick red glass. A white ray enters it and leaves as colours."></p>
 
 <p align="center">
   <a href="https://liquidblood.abaans.dev/"><b>Try it in your browser</b></a> ·

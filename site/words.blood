@@ -28,7 +28,7 @@ pub fn asks() -> Vec<Ask> {
 
 /// The page. Words in double braces are filled in by the generator. `data-at` says between which parts of the scroll a
 /// line shows, 0 to 1.
-pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a href="#film">Watch the film</a><a class="star" href="{{repo}}">Star on GitHub</a></header>
+pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a href="#film">Watch the film</a><a class="star" href="{{repo}}"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M12 2.6c.5 0 .9.3 1.1.7l2.4 5 5.4.8c1 .1 1.4 1.4.7 2.1l-3.9 3.9.9 5.4c.2 1-.9 1.8-1.8 1.3L12 19.200l-4.800 2.600c-.9.5-2-.3-1.800-1.300l.9-5.400-3.900-3.900c-.7-.7-.3-2 .7-2.100l5.400-.8 2.400-5c.2-.4.6-.7 1.100-.7z"/></svg>Star on GitHub</a></header>
 <main>
 <div id="bend" class="long"><div class="stay">
 <canvas id="drop" aria-hidden="true"></canvas><img class="still" src="/still.webp" width="1600" height="900" alt="">
@@ -44,7 +44,7 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 
 <div id="any" class="long"><div class="stay">
 <canvas id="over" aria-hidden="true"></canvas><video id="world" src="/world.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video><img class="still" src="/world.webp" width="1600" height="900" loading="lazy" alt="">
-<div id="labels" aria-hidden="true"><p class="bar"><b>For you</b><span>Records</span><span>Rooms</span><span>Radio</span></p><p class="side"><b>undertow</b><span>Tonight</span><span>Records</span><span>Rooms</span><span>Radio</span><span>Saved</span></p><p class="player"><i></i><span><b>Low Sun</b>Harbour Street</span><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></p></div>
+<div id="labels" aria-hidden="true"><p class="date"></p><p class="player"><i></i><span><b>Low Sun</b>Harbour Street</span><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></p></div>
 <h2 class="say" data-at="0 0.1">Now point it at anything.</h2>
 <p class="say" data-at="0.105 0.2">A letter.</p>
 <p class="say dark" data-at="0.27 0.45">An icon.</p>
@@ -85,7 +85,7 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 <h2>The film</h2>
 <p>What happens when light meets something that will not let it go straight. Two minutes, best with sound. Contains fast-moving red light.</p>
 <div class="frame"><video data-src="/film.mp4" poster="/cover.webp" preload="none" playsinline width="1920" height="1080"></video><button aria-label="Play the film"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M8 4.6v14.8c0 .8.9 1.3 1.6.8l11-7.4c.6-.4.6-1.2 0-1.6l-11-7.4C8.9 3.3 8 3.8 8 4.6z"/></svg></button></div>
-<p class="small">It has fast-moving red light in it.</p>
+
 </section>
 
 <section id="install">

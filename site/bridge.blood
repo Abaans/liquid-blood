@@ -137,11 +137,18 @@ const first = new Stage(pick("#drop"), 1.5e6, (s, dt) => {
 })
 
 // Four things to point it at.
-const any = pick("#any"), tell = captions(any), thing = e.any_new(), film = pick("#world"), labels = all("#labels p"), NAMES = ["letter", "room", "screen", "world"]
-let frame_seen = -1
+const any = pick("#any"), tell = captions(any), film = pick("#world"), labels = all("#labels p"), NAMES = ["letter", "room", "screen", "world"]
+let frame_seen = -1, thing = 0, told = ""
+// The clock on the screen says what yours says, the way yours says it.
+const clock = () => {
+  const now = new Date, half = Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12, h = half ? now.getHours() % 12 || 12 : now.getHours(), m = now.getMinutes()
+  if (told == h + ":" + m) return
+  told = h + ":" + m; thing = e.any_new(half && h < 10 ? h + 100 : h, m); pick("#labels .date").textContent = now.toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })
+}
+clock()
 const second = new Stage(pick("#over"), 2.2e6, (s, dt) => {
   const at = through(any), m = spot(s), { w, h } = s, u = 24 / h, wide = w * u
-  if (s.fitted != wide) { s.fitted = wide; pick("#labels").style.setProperty("--f", Math.min(1, (wide - 1) / 24)) }
+  if (s.fitted != wide) { s.fitted = wide; pick("#labels").style.setProperty("--f", Math.min(1, (wide - 1) / 17)) }
   e.any_step(thing, dt, wide, at, m ? m[0] * u : 0, m ? m[1] * u : 0, m ? 1 : 0, calm.matches ? 1 : 0)
   const v = i => e.any_read(thing, i), a = NAMES[v(0)], b = NAMES[v(1)]
   if ((a == "world" || b == "world") && !calm.matches) { if (film.paused) film.play().catch(() => {}); if (film.readyState > 1 && film.currentTime != frame_seen) { frame_seen = film.currentTime; paint("world", film) } } else if (!film.paused) film.pause()
@@ -149,6 +156,7 @@ const second = new Stage(pick("#over"), 2.2e6, (s, dt) => {
   tell(at); labels.forEach((p, i) => { const on = v(14 + i); if (on != p.on) { p.on = on; p.style.opacity = on * on; p.style.visibility = on > .02 ? "visible" : "hidden" } })
 })
 const near = (el, f) => new IntersectionObserver((x, o) => { if (x[0].isIntersecting) { o.disconnect(); f() } }, { rootMargin: "120% 0px" }).observe(el)
+new IntersectionObserver(x => { if (x.at(-1).isIntersecting) { const was = told; clock(); if (was != told && second.store) { gl.deleteTexture(second.store); second.store = null } } }).observe(any)
 near(any, () => { ["letter", "room", "screen", "world"].forEach(want); film.preload = "auto"; film.load() })
 
 // The scene you can write in, and our name.

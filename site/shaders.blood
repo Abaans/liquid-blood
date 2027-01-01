@@ -329,7 +329,18 @@ Ray through_sheet(Ray ray, Pane p, Edge e, float below) {
 Pane panes_at(uint i) { return Pane_row(int(i) + 1); }
 vec4 plate(sampler2D from, vec4 cover, float x, float y, float wide) {
     vec2 uv = vec2(x, y) * cover.xy + cover.zw;
-    return vec4(textureLod(from, uv, log2(max(wide * cover.y * float(textureSize(from, 0).y) / 0.75, 1.0))).rgb, 1.0);
+    float many = wide * cover.y * float(textureSize(from, 0).y);
+    float lod = log2(max(many / 0.75, 1.0));
+    if (lod < 1.0) return vec4(textureLod(from, uv, lod).rgb, 1.0);
+    // One look into a small picture shows its squares. Nine around it, weighed as a hill, do not.
+    vec2 far = 0.8 * many / vec2(textureSize(from, 0));
+    lod = max(lod - 0.6, 0.0);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 9; i++) {
+        vec2 at = vec2(i % 3 - 1, i / 3 - 1);
+        sum += textureLod(from, uv + at * far, lod).rgb * (2.0 - abs(at.x)) * (2.0 - abs(at.y));
+    }
+    return vec4(sum / 16.0, 1.0);
 }
 vec4 back_light(View view, float x, float y, float wide) {
     if (cover_a.x == 0.0) {

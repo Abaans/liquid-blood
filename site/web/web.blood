@@ -168,9 +168,9 @@ fn panes_out(s: liquid.Scene, across: f64, wide: u32, mut out: [u8]) -> u32 {
 }
 
 @export("any_new")
-pub fn any_new() -> u64 {
+pub fn any_new(h: u32, m: u32) -> u64 {
     try {
-        match std.hot.try_box_new(Any.new()?) {
+        match std.hot.try_box_new(Any.new([if h > 99 { 10 } else { (h / 10).to_u64() }, (h % 10).to_u64(), (m / 10).to_u64(), (m % 10).to_u64()])?) {
             .Ok(h) => h
             .Err(_) => 0
         }
@@ -213,7 +213,7 @@ pub fn any_panes(any: u64, mut out: [u8], wide: u32) -> u32 {
 @export("any_read")
 pub fn any_read(any: u64, what: u32) -> f64 {
     let a = std.hot.box_take<Any>(any)
-    let v = match what { 0 => a.plates.0.to_f64(), 1 => a.plates.1.to_f64(), 2 => a.bubble.0, 3 => a.bubble.1, 4 => a.bubble.2, 14 => a.panel(0), 15 => a.panel(1), 16 => a.panel(2), _ => if what > 5 && what < 14 { a.covers[((what - 6) / 4).to_u64()][((what - 6) % 4).to_u64()] } else { 0.0 } }
+    let v = match what { 0 => a.plates.0.to_f64(), 1 => a.plates.1.to_f64(), 2 => a.bubble.0, 3 => a.bubble.1, 4 => a.bubble.2, 14 => a.panel(0), 15 => a.panel(1), _ => if what > 5 && what < 14 { a.covers[((what - 6) / 4).to_u64()][((what - 6) % 4).to_u64()] } else { 0.0 } }
     std.hot.box_put(any, move a)
     v
 }
