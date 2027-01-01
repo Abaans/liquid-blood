@@ -111,7 +111,7 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 </main>
 <footer><canvas id="name" role="img" aria-label="Liquid Blood, written in glass over a ray of light"></canvas>
 <div class="me"><p>Made by Mohamed Abaan<small>Also made <a href="https://hemoglyph.abaans.dev/">Hemoglyph</a>, 10,431 animated icons. They work together.</small></p><a rel="me" href="https://x.com/mohamed_abaan"><small>X</small>@mohamed_abaan</a><a rel="me" href="https://www.instagram.com/mohamed_abaan/"><small>Instagram</small>@mohamed_abaan</a><a rel="me" href="https://www.linkedin.com/in/abaans/"><small>LinkedIn</small>abaans</a><a rel="me" href="https://www.behance.net/mohamedabaan"><small>Behance</small>mohamedabaan</a><a rel="me" href="https://github.com/Abaans"><small>GitHub</small>Abaans</a></div>
-<div class="end"><span>MIT licensed. Not connected with Apple. This page is written in <a href="https://blood-lang.org">Blood</a>, and the glass on it is live.</span><a href="#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a><a href="{{repo}}/blob/main/docs/benchmark.md">Benchmark</a></div></footer>
+<div class="end"><span>MIT licensed. Not connected with Apple. This page is written in <a href="https://blood-lang.org">Blood</a>, and the glass on it is live.</span><a href="/liquid-glass-website/">Glass on a website</a><a href="/liquid-glass-mcp/">Glass for agents</a><a href="/liquid-glass-icons/">Glass icons</a><a href="#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a><a href="{{repo}}/blob/main/docs/benchmark.md">Benchmark</a></div></footer>
 "##
 
 pub const TWO: str = """

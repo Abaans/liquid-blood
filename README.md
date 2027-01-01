@@ -1,20 +1,30 @@
-<p align="center"><img src="docs/images/mark.png" width="160" alt="The mark: two drops of red glass, the small one bending the edge of the big one"></p>
-
-<p align="center"><img src="docs/images/banner.webp" width="1920" alt="The name liquid blood in thick red glass. A white ray enters it and leaves as colours."></p>
+<p align="center"><a href="https://liquidblood.abaans.dev/"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero.png">
+  <img src="docs/images/hero.webp" alt="Liquid Blood. A white ray enters a drop of red liquid glass, bends, and leaves as a rainbow. Liquid glass for humans and AI agents, free and open source.">
+</picture></a></p>
 
 <p align="center">
-  <a href="https://liquidblood.abaans.dev/"><b>Try it in your browser</b></a> ·
-  <a href="https://liquidblood.abaans.dev/#film">Watch the film</a> ·
+  <a href="https://liquidblood.abaans.dev/"><b>Try it live</b></a> ·
   <a href="#install">Install</a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href="docs/benchmark.md">Benchmark</a> ·
-  <a href="skills/liquid-blood/SKILL.md">Agent skill</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="https://liquidblood.abaans.dev/#film">Film</a> ·
+  <a href="docs/benchmark.md">Benchmark</a>
 </p>
 
-Liquid Blood is a native liquid glass renderer for humans and agents. You describe sheets of glass in a short text scene. It draws them as glass that overlaps, fuses, bends what is behind it and moves.
+**Liquid Blood is a free, open source liquid glass renderer for humans and AI agents.** You write a few lines of text. It draws glass that overlaps, fuses, moves and bends what is behind it, as a PNG, an animated PNG or video frames for any website or app.
 
-It is written in [Blood](https://blood-lang.org), from the outlines to the window. There is no web view and no browser engine in it.
+It has a command, an agent skill and an MCP server, and it uses 20 times less processor time a frame than Chrome ([how we measured](#how-fast)). All of it is written in [Blood](https://blood-lang.org), from the outlines to the window, with no web view and no browser engine.
+
+## Point it at anything
+
+<a href="https://liquidblood.abaans.dev/"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/anything.png">
+  <img src="docs/images/anything.webp" alt="Drops of glass bend a letter over a printed page, six glass icons, a phone screen and a sunset between pillars">
+</picture></a>
+
+A letter, an icon, a screen, a whole world. This is the [website](https://liquidblood.abaans.dev/), recorded. The glass on it is live, so go and grab the drop.
+
+## A scene is a few lines of text
 
 <p align="center"><img src="docs/images/drop.png" width="400" alt="A drop of red glass falls into a coin, fuses with it, and the coin turns over"></p>
 
@@ -158,11 +168,37 @@ let picture = scene.draw(512, 512)
 
 `make` builds the distance fields once. `pose` is cheap, so it can run for every frame. `scene.behind(picture)`, called before `pose`, puts a picture of your own behind the glass. `scene.tone(.Clear, 0)`, called after `pose`, makes all of it clear, and `.One(colour)` makes it one colour.
 
+## Questions
+
+### How do I add liquid glass to a website?
+
+Draw a scene with `liquid-blood draw`, or film it with `liquid-blood film`, and put the picture in a plain `<img>`. It looks the same in every browser. [The steps, and when CSS is the better choice](https://liquidblood.abaans.dev/liquid-glass-website/).
+
+### Can Claude Code, Codex or Cursor make liquid glass?
+
+Yes. The installer adds a skill, and `liquid-blood mcp` serves the same work as MCP tools. Ask in plain words, or type `/liquid-blood make our logo glass`. [Set it up](https://liquidblood.abaans.dev/liquid-glass-mcp/).
+
+### Can I turn an SVG into a glass icon?
+
+Yes. Put the path data of each part on a `path` line in a sheet of its own. Turn strokes into outlines first. [How to make a glass icon](https://liquidblood.abaans.dev/liquid-glass-icons/).
+
+### Is it free for commercial work?
+
+Yes. It is under the [MIT license](LICENSE). Keep its notice when you pass on copies of the code.
+
+### Which systems does it run on?
+
+macOS on Apple silicon and Linux on x86-64. There is no Windows version yet. The pictures work anywhere.
+
 ## Limits
 
 - It bends what is in the scene. It does not bend other windows on your screen.
 - Paths are filled. Turn a stroke into an outline first.
 - Colours are sRGB.
+
+## Contribute
+
+Scenes, fixes and better words are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Thanks
 

@@ -47,13 +47,13 @@ priv fn data() -> str {
 /// What the page may load: only our own files.
 const RULES: str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
 
-priv fn wrap(title: str, more: str, body: str, mark: str) -> str {
+priv fn wrap(title: str, about: str, path: str, more: str, body: str, mark: str) -> str {
     """
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>$title</title><meta name="description" content="$ABOUT">
+<title>$title</title><meta name="description" content="$about">
 <meta http-equiv="Content-Security-Policy" content="$RULES">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Liquid Blood"><meta property="og:title" content="$title"><meta property="og:description" content="$ABOUT"><meta property="og:url" content="$HOME"><meta property="og:image" content="${HOME}social.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:image:alt" content="The name liquid blood in thick red glass, with a white ray bending through it and splitting into colours"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@mohamed_abaan"><meta name="theme-color" content="#000000">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Liquid Blood"><meta property="og:title" content="$title"><meta property="og:description" content="$about"><meta property="og:url" content="$HOME$path"><meta property="og:image" content="${HOME}social.jpg"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:image:alt" content="The name liquid blood in thick red glass, with a white ray bending through it and splitting into colours"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@mohamed_abaan"><meta name="theme-color" content="#000000">
 <link rel="icon" href="/mark.png" type="image/png"><link rel="preload" href="/figtree.ttf" as="font" type="font/ttf" crossorigin><link rel="stylesheet" href="/style.css?$mark"><script src="/early.js?$mark"></script>
 $more</head><body>
 $body
@@ -64,7 +64,7 @@ $body
 priv fn write_all(repo: str, module: str, out: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.make_dir_all("$out/.well-known")?
     std.sys.Fs.write("$out/glass.wasm", std.sys.Fs.read(module)?)?
-    for (from, to) in [("site/fonts/Figtree.ttf", "figtree.ttf"), ("site/fonts/Figtree-OFL.txt", "figtree-license.txt"), ("docs/images/mark.png", "mark.png"), ("site/social.jpg", "social.jpg"), ("site/media/letter.webp", "letter.webp"), ("site/media/room.webp", "room.webp"), ("site/media/screen.webp", "screen.webp"), ("site/media/world.webp", "world.webp"), ("site/media/world.mp4", "world.mp4"), ("site/media/beam.webp", "beam.webp"), ("site/media/still.webp", "still.webp"), ("site/media/bead.webp", "bead.webp"), ("site/media/cover.webp", "cover.webp")] { std.sys.Fs.write("$out/$to", std.sys.Fs.read("$repo/$from")?)? }
+    for (from, to) in [("site/fonts/Figtree.ttf", "figtree.ttf"), ("site/fonts/Figtree-OFL.txt", "figtree-license.txt"), ("docs/images/mark.png", "mark.png"), ("site/social.jpg", "social.jpg"), ("site/media/letter.webp", "letter.webp"), ("site/media/room.webp", "room.webp"), ("site/media/screen.webp", "screen.webp"), ("site/media/world.webp", "world.webp"), ("site/media/world.mp4", "world.mp4"), ("site/media/beam.webp", "beam.webp"), ("site/media/still.webp", "still.webp"), ("site/media/bead.webp", "bead.webp"), ("site/media/cover.webp", "cover.webp"), ("site/media/icons.webp", "icons.webp"), ("site/media/tones.webp", "tones.webp"), ("site/media/neck.webp", "neck.webp")] { std.sys.Fs.write("$out/$to", std.sys.Fs.read("$repo/$from")?)? }
     std.sys.write_text("$out/style.css", CSS)?
     std.sys.write_text("$out/live.js", LOADER)?
     std.sys.write_text("$out/early.js", EARLY)?
@@ -89,13 +89,31 @@ priv fn write_all(repo: str, module: str, out: str) needs { std.sys.Fs } fails {
         ("drop", escape(drop)), ("scenes", scenes), ("faq", faq()), ("repo", REPO.clone()),
     ] { body = body.replace("{{$k}}", v) }
     let front = "<link rel=\"canonical\" href=\"$HOME\">${data()}<script src=\"/page.js?$mark\" defer></script><script src=\"/live.js?$mark\" async></script>"
-    std.sys.write_text("$out/index.html", wrap(TITLE, front, body, mark))?
-    std.sys.write_text("$out/404.html", wrap("Nothing here | Liquid Blood", "<meta name=\"robots\" content=\"noindex\">", "<main><section><h2>That page does not exist</h2><p><a href=\"/\">Back to the glass</a></p></section></main>", mark))?
+    std.sys.write_text("$out/index.html", wrap(TITLE, ABOUT, "", front, body, mark))?
+    std.sys.write_text("$out/404.html", wrap("Nothing here | Liquid Blood", ABOUT, "404.html", "<meta name=\"robots\" content=\"noindex\">", "<main><section><h2>That page does not exist</h2><p><a href=\"/\">Back to the glass</a></p></section></main>", mark))?
 
-    std.sys.write_text("$out/llms.txt", "# Liquid Blood\n\n> $ABOUT\n\nInstall (macOS on Apple silicon, Linux on x86-64):\n\n    $INSTALL\n\nThen: liquid-blood new drop.glass; liquid-blood draw drop.glass --size 512 -o drop.png; liquid-blood film drop.glass -o film.png; liquid-blood mcp\n\n- [Guide to scenes](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/guide.md)\n- [Agent skill](https://raw.githubusercontent.com/Abaans/liquid-blood/main/skills/liquid-blood/SKILL.md)\n- [Benchmark](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/benchmark.md)\n- [Source]($REPO)\n- [Hemoglyph, animated icons by the same author](https://hemoglyph.abaans.dev/llms.txt)\n")?
+    let places = ""
+    let reads = ""
+    for p in guides() {
+        let url = "$HOME${p.path}/"
+        let parts = std.text.join(["<section><h2>${escape(x.title)}</h2>${x.body}</section>" for x in p.parts], "")
+        let crumbs = "{\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"Liquid Blood\",\"item\":\"$HOME\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":${std.json.encode(p.title)},\"item\":\"$url\"}]}"
+        let article = "{\"@type\":\"TechArticle\",\"headline\":${std.json.encode(p.title)},\"description\":${std.json.encode(p.about)},\"url\":\"$url\",\"image\":\"$HOME${p.picture}\",\"datePublished\":\"$DAY\",\"dateModified\":\"$DAY\",\"author\":{\"@type\":\"Person\",\"name\":\"Mohamed Abaan\",\"url\":\"https://abaans.dev\"}}"
+        let more = "<link rel=\"canonical\" href=\"$url\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[$article,$crumbs]}</script>"
+        let others = std.text.join(["<li><a href=\"/${x.path}/\">${escape(x.title)}</a></li>" for x in guides() if x.path != p.path], "")
+        let page = GUIDE.replace("{{title}}", escape(p.title)).replace("{{lead}}", escape(p.about)).replace("{{picture}}", "<img src=\"/${p.picture}\" width=\"${p.wide}\" height=\"${p.high}\" alt=\"${escape(p.alt)}\">").replace("{{parts}}", parts).replace("{{others}}", others).replace("{{repo}}", REPO)
+        std.sys.Fs.make_dir_all("$out/${p.path}")?
+        std.sys.write_text("$out/${p.path}/index.html", wrap("${p.title} | Liquid Blood", p.about, "${p.path}/", more, page, mark))?
+        places.push("<url><loc>$url</loc><lastmod>$DAY</lastmod></url>")
+        reads.push("- [${p.title}]($url)\n")
+    }
+
+    std.sys.write_text("$out/llms.txt", "# Liquid Blood\n\n> $ABOUT\n\nInstall (macOS on Apple silicon, Linux on x86-64):\n\n    $INSTALL\n\nThen: liquid-blood new drop.glass; liquid-blood draw drop.glass --size 512 -o drop.png; liquid-blood film drop.glass -o film.png; liquid-blood mcp\n\n$reads- [Guide to scenes](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/guide.md)\n- [Agent skill](https://raw.githubusercontent.com/Abaans/liquid-blood/main/skills/liquid-blood/SKILL.md)\n- [Benchmark](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/benchmark.md)\n- [Source]($REPO)\n- [Hemoglyph, animated icons by the same author](https://hemoglyph.abaans.dev/llms.txt)\n")?
     std.sys.write_text("$out/robots.txt", "User-agent: *\nAllow: /\nSitemap: ${HOME}sitemap.xml\n")?
-    std.sys.write_text("$out/sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>$HOME</loc></url></urlset>\n")?
+    std.sys.write_text("$out/sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>$HOME</loc><lastmod>$DAY</lastmod></url>$places</urlset>\n")?
     std.sys.write_text("$out/.well-known/security.txt", "Contact: $REPO/security/advisories/new\nExpires: 2027-12-01T00:00:00Z\nPreferred-Languages: en\nCanonical: ${HOME}.well-known/security.txt\nPolicy: $REPO/security/policy\n")?
+    // Tells Bing and others at once when a page changes. The key is public by design.
+    std.sys.write_text("$out/$NEWS.txt", NEWS)?
     std.sys.write_text("$out/CNAME", "liquidblood.abaans.dev\n")?
     std.sys.write_text("$out/.nojekyll", "")?
 }

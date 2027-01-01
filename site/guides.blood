@@ -1,0 +1,88 @@
+/// The pages that answer one question each, for somebody who came from a search.
+namespace liquid.site
+
+/// When these pages last changed.
+pub const DAY: str = "2027-01-01"
+
+/// Our IndexNow key. Anybody may read it: it only proves that the site is ours.
+pub const NEWS: str = "c41e7a9053bd4f2e8a6619d0f7b2358e"
+
+pub struct Part {
+    pub title: str
+    pub body: str
+}
+
+pub struct Guide {
+    pub path: str
+    pub title: str
+    pub about: str
+    pub picture: str
+    pub wide: u64
+    pub high: u64
+    pub alt: str
+    pub parts: Vec<Part>
+}
+
+pub const GUIDE: str = r##"<header><a class="name" href="/"><img src="/mark.png" width="36" height="36" alt="">Liquid Blood</a><a class="star" href="{{repo}}">Star on GitHub</a></header>
+<main class="guide"><section><h1>{{title}}</h1><p class="lead">{{lead}}</p>{{picture}}</section>
+{{parts}}
+<section><h2>Read next</h2><ul><li><a href="/">See the glass live</a></li>{{others}}<li><a href="{{repo}}">The source on GitHub</a></li></ul></section></main>
+<footer><div class="end"><span>MIT licensed. Made by <a href="https://abaans.dev">Mohamed Abaan</a>. Not connected with Apple.</span><a href="/#safe">Is it safe?</a><a href="{{repo}}/blob/main/docs/guide.md">Guide</a></div></footer>
+"##
+
+pub fn guides() -> Vec<Guide> {
+    [
+        Guide {
+            path: "liquid-glass-website", title: "How to add liquid glass to a website"
+            about: "Two ways to get a liquid glass effect on a web page: CSS for panels over live content, and a drawn picture for logos, icons and hero art that looks the same in every browser."
+            picture: "neck.webp", wide: 800, high: 800, alt: "A drop of red glass fusing with a coin and bending two white stripes behind it"
+            parts: [
+                Part { title: "Pick the right way", body: r##"<p>Use CSS when the glass lies over content that changes, such as a menu bar over a scrolling page. Use a drawn picture when the glass is the artwork: a logo, an icon, a badge or the top of a landing page.</p>"## },
+                Part { title: "With CSS", body: r##"<pre>.panel {
+  background: rgb(255 255 255 / 0.12);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.5);
+  border-radius: 24px;
+}</pre><p>This blurs what is behind the panel. It does not bend it. Bending needs an SVG filter inside <code>backdrop-filter</code>, and when we measured it that worked only in browsers built on Chromium. Two CSS panels cannot flow into each other either.</p>"## },
+                Part { title: "With a drawn picture", body: r##"<p>Liquid Blood draws the glass before the page is ever opened, so the visitor downloads a picture and no script.</p><pre>liquid-blood new logo.glass
+liquid-blood draw logo.glass --size 512 -o logo.png
+liquid-blood film logo.glass -o logo-film.png</pre><p>Leave out the <code>back</code> line and the background stays see-through. Draw at twice the size you show:</p><pre>&lt;picture&gt;
+  &lt;source media="(prefers-reduced-motion: reduce)" srcset="logo.png"&gt;
+  &lt;img src="logo-film.png" width="256" alt="Our logo in glass"&gt;
+&lt;/picture&gt;</pre>"## },
+                Part { title: "Or ask your agent", body: r##"<p>With the <a href="/liquid-glass-mcp/">skill installed</a>, say what you want in Claude Code, Codex, Cursor or Gemini CLI:</p><pre>/liquid-blood make our logo glass and put it on the website</pre>"## },
+            ]
+        },
+        Guide {
+            path: "liquid-glass-mcp", title: "Liquid glass for AI agents: skill and MCP server"
+            about: "Let Claude Code, Codex, Cursor or Gemini CLI draw liquid glass. One line installs the command and the skill, and an MCP server hands each picture straight to the model."
+            picture: "tones.webp", wide: 1596, high: 684, alt: "Seven glass icons in their own colours, all in red, and as clear glass"
+            parts: [
+                Part { title: "Install the command and the skill", body: r##"<pre>curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh</pre><p>It runs on macOS on Apple silicon and on Linux on x86-64. <a href="/#safe">What it puts on your computer</a>.</p>"## },
+                Part { title: "Add the MCP server", body: r##"<pre>claude mcp add liquid-blood -- liquid-blood mcp
+codex mcp add liquid-blood -- liquid-blood mcp</pre><p>Any other client takes the command <code>liquid-blood</code> with the argument <code>mcp</code>. It speaks over stdin and stdout.</p>"## },
+                Part { title: "What the tools do", body: r##"<ul><li><code>glass_guide</code> gives the agent the scene language.</li><li><code>glass_check</code> reads a scene and names the line of a mistake.</li><li><code>glass_draw</code> draws one moment and returns the picture, so the model can look at it.</li><li><code>glass_film</code> draws the motion as one animated PNG or as numbered frames.</li></ul>"## },
+                Part { title: "Why text works well for a model", body: r##"<p>A scene is a few lines: a sheet of glass, then its shapes. The model writes the lines and the renderer does the optics, so the same scene always gives the same picture. When something looks wrong the agent changes a number and draws again.</p><pre>glass coin #f2142a
+  circle 12 12 6.6</pre>"## },
+            ]
+        },
+        Guide {
+            path: "liquid-glass-icons", title: "How to make liquid glass icons from SVG"
+            about: "Turn SVG path data into a liquid glass icon for an app, a website or a brand, in its own colours, in one colour or as clear glass, at any size."
+            picture: "icons.webp", wide: 1400, high: 1120, alt: "Twenty icons drawn as coloured glass on dark tiles"
+            parts: [
+                Part { title: "One sheet for each part", body: r##"<p>Glass shows itself where sheets overlap. Give every part of the icon a sheet of its own, and put the path data from your SVG on a <code>path</code> line:</p><pre>canvas 24 24
+
+glass back #f2142a x 1.4 y 1.4
+  path M12 20C5 15 3 12 3 8.5a4.5 4.5 0 0 1 9-1.5a4.5 4.5 0 0 1 9 1.5C21 12 19 15 12 20z
+
+glass front #f2142a
+  path M12 20C5 15 3 12 3 8.5a4.5 4.5 0 0 1 9-1.5a4.5 4.5 0 0 1 9 1.5C21 12 19 15 12 20z</pre><p>Paths are filled, so turn strokes into outlines first. Use only artwork you have the right to use.</p>"## },
+                Part { title: "Draw every size and colour from one file", body: r##"<pre>liquid-blood draw heart.glass --size 1024 -o heart.png
+liquid-blood draw heart.glass --tone "#f2142a" -o heart-red.png
+liquid-blood draw heart.glass --tone clear --behind wall.jpg -o heart-clear.png</pre><p>For an app icon, draw at 1024 pixels and make the tile the first sheet.</p>"## },
+                Part { title: "Or start from 10,431 icons", body: r##"<p><a href="https://hemoglyph.abaans.dev/">Hemoglyph</a>, our free icon set, draws all of its icons in this glass:</p><pre>hemoglyph render bundled heart --look glass --format png --size 512 -o heart.png</pre>"## },
+            ]
+        },
+    ]
+}
