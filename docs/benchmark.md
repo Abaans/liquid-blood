@@ -34,6 +34,14 @@ This is what glass costs while it is on screen. All three are watched from outsi
 | liquid-rust 0.2.6 | 1.69 ms | 3.4 ms | 293 MB |
 | Chrome 159, headless | 4.41 ms | 3.0 ms | 648 MB |
 
+We ran it again on 1 January 2027 with version 0.1.3, three runs each. The README, the website and the film use these newer medians:
+
+| | Processor time a frame | Memory |
+| --- | --- | --- |
+| **Liquid Blood** | **0.20 ms** | **153 MB** |
+| liquid-rust 0.2.6 | 1.82 ms | 293 MB |
+| Chrome 159 | 4.13 ms | 599 MB |
+
 - The GPU slows its clock when it has little to do, so these GPU times are longer than those of a renderer running flat out. All three are treated the same.
 - GPU time is about even. The difference is in the processor and the memory.
 - Chrome's memory is all of its processes with one page open, a whole browser. The same page without glass takes 373 MB and 1.84 ms.

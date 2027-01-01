@@ -68,16 +68,16 @@ pub const FRONT: str = r##"<header><a class="name" href="/"><img src="/mark.png"
 </section>
 
 <section id="race">
-<h2>22 frames before Chrome finishes one</h2>
+<h2>20 frames before Chrome finishes one</h2>
 <p>The same moving glass, slowed down 1,000 times. Every drop is a finished frame.</p>
 <div class="lanes">
-<div class="us" data-ms="0.2"><h3>Liquid Blood<small>0.20 ms a frame</small></h3><div class="track"><u></u></div><output>22</output></div>
-<div data-ms="1.69"><h3>liquid-rust 0.2.6<small>1.69 ms a frame</small></h3><div class="track"><u></u></div><output>2</output></div>
-<div data-ms="4.41"><h3>Chrome 159<small>4.41 ms a frame</small></h3><div class="track"><u></u></div><output>1</output></div>
+<div class="us" data-ms="0.2"><h3>Liquid Blood<small>0.20 ms a frame</small></h3><div class="track"><u></u></div><output>20</output></div>
+<div data-ms="1.82"><h3>liquid-rust 0.2.6<small>1.82 ms a frame</small></h3><div class="track"><u></u></div><output>2</output></div>
+<div data-ms="4.13"><h3>Chrome 159<small>4.13 ms a frame</small></h3><div class="track"><u></u></div><output>1</output></div>
 </div>
 <button id="again" class="act dim">Run it again</button>
 <h3 class="fill">And the memory they fill</h3>
-<div class="weigh"><p class="us"><i style="--d:49"></i><b>153 MB</b>Liquid Blood</p><p><i style="--d:67"></i><b>293 MB</b>liquid-rust</p><p><i style="--d:100"></i><b>648 MB</b>Chrome</p></div>
+<div class="weigh"><p class="us"><i style="--d:51"></i><b>153 MB</b>Liquid Blood</p><p><i style="--d:70"></i><b>293 MB</b>liquid-rust</p><p><i style="--d:100"></i><b>599 MB</b>Chrome</p></div>
 <p class="small">Processor time and memory at 60 frames a second and 1206 by 2622 pixels, on a MacBook Pro with an M5 Pro. GPU time is about even for all three. Chrome's memory is a whole browser with one page open. <span class="one">liquid-rust</span> is faster when the picture behind the glass changes with every frame. <a href="{{repo}}/blob/main/docs/benchmark.md">The benchmark</a> has the method and the limits.</p>
 </section>
 

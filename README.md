@@ -130,13 +130,13 @@ On a MacBook Pro with an M5 Pro:
 
 The same scene in three renderers, each held to 60 frames a second:
 
-| | Processor time a frame | GPU time a frame | Memory |
-| --- | --- | --- | --- |
-| **Liquid Blood** | **0.20 ms** | 3.1 ms | **153 MB** |
-| liquid-rust 0.2.6 | 1.69 ms | 3.4 ms | 293 MB |
-| Chrome 159, `backdrop-filter` | 4.41 ms | 3.0 ms | 648 MB |
+| | Processor time a frame | Memory |
+| --- | --- | --- |
+| **Liquid Blood** | **0.20 ms** | **153 MB** |
+| liquid-rust 0.2.6 | 1.82 ms | 293 MB |
+| Chrome 159, `backdrop-filter` | 4.13 ms | 599 MB |
 
-Chrome's memory is a whole browser with one page open. liquid-rust is faster than we are when the picture behind the glass changes with every frame. [The benchmark](docs/benchmark.md) has the method, the scenes and the limits.
+GPU time is about even for all three. Chrome's memory is a whole browser with one page open. liquid-rust is faster than we are when the picture behind the glass changes with every frame. [The benchmark](docs/benchmark.md) has the method, the scenes and the limits.
 
 ## In your own Blood program
 
