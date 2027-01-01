@@ -110,6 +110,8 @@ priv fn write_all(repo: str, module: str, out: str) needs { std.sys.Fs } fails {
 
     std.sys.write_text("$out/llms.txt", "# Liquid Blood\n\n> $ABOUT\n\nInstall (macOS on Apple silicon, Linux on x86-64):\n\n    $INSTALL\n\nThen: liquid-blood new drop.glass; liquid-blood draw drop.glass --size 512 -o drop.png; liquid-blood film drop.glass -o film.png; liquid-blood mcp\n\n$reads- [Guide to scenes](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/guide.md)\n- [Agent skill](https://raw.githubusercontent.com/Abaans/liquid-blood/main/skills/liquid-blood/SKILL.md)\n- [Benchmark](https://raw.githubusercontent.com/Abaans/liquid-blood/main/docs/benchmark.md)\n- [Source]($REPO)\n- [Hemoglyph, animated icons by the same author](https://hemoglyph.abaans.dev/llms.txt)\n")?
     std.sys.write_text("$out/robots.txt", "User-agent: *\nAllow: /\nSitemap: ${HOME}sitemap.xml\n")?
+    // Google reads this to see that the site is ours. It is public by design and has to stay.
+    std.sys.write_text("$out/google15badfb7bd35719c.html", "google-site-verification: google15badfb7bd35719c.html")?
     std.sys.write_text("$out/sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>$HOME</loc><lastmod>$DAY</lastmod></url>$places</urlset>\n")?
     std.sys.write_text("$out/.well-known/security.txt", "Contact: $REPO/security/advisories/new\nExpires: 2027-12-01T00:00:00Z\nPreferred-Languages: en\nCanonical: ${HOME}.well-known/security.txt\nPolicy: $REPO/security/policy\n")?
     // Tells Bing and others at once when a page changes. The key is public by design.
