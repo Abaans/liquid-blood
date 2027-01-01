@@ -7,7 +7,7 @@ Thank you for helping. Scenes, fixes and better words are all welcome.
 Install [Blood](https://blood-lang.org) 0.0.28. On macOS or Linux:
 
 ```sh
-curl -fsSL https://blood-lang.org/install.sh | sh
+curl -fsSL https://blood-lang.org/install.sh -o /tmp/blood.sh && sh /tmp/blood.sh
 git clone https://github.com/Abaans/liquid-blood && cd liquid-blood
 blood build liquid.cli.main --opt 1 --lto thin -o build/liquid-blood
 ```

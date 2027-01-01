@@ -162,7 +162,7 @@ Liquid Blood draws glass from scenes, which are plain text with one shape per li
 If the command is missing, ask the user before you install it. This is the whole installation, for macOS on Apple silicon and Linux on x86-64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh
 ```
 
 If `liquid-blood` is connected as an MCP server, the `glass_*` tools do the same work as the verbs below.

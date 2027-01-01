@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
       - run: for p in glass lower cli site site/web; do blood check "$p"; done
       - run: for p in glass lower cli site/web; do blood test "$p" --all-reaching; done
       - run: scripts/shader.sh --check && scripts/texts.sh --check
@@ -22,15 +22,15 @@ jobs:
       - run: test -s ~/.claude/skills/liquid-blood/SKILL.md && test -s ~/.agents/skills/liquid-blood/SKILL.md
       - run: |
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"glass_draw","arguments":{"size":64,"scene":"glass a #f00\n circle 12 12 6"}}}' | "$RUNNER_TEMP/in/bin/liquid-blood" mcp | grep -q '"image/png"'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: liquid-blood-linux-x86_64, path: dist/ }
 
   mac:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
       - run: for p in glass lower metal cli demo bench; do blood check "$p"; done
       - run: for p in glass lower cli demo; do blood test "$p" --all-reaching; done
       - run: scripts/shader.sh --check && scripts/texts.sh --check

@@ -38,7 +38,7 @@ The whole file, with the stripes and the sign, is [examples/drop.glass](examples
 One line. It installs the command, and a skill that teaches your agents to use it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh
 ```
 
 It works on macOS on Apple silicon and on Linux on x86-64. On the Mac it draws on the GPU. On Linux it draws on every core of the processor, and the picture is the same to within one step in 255, apart from a few pixels.

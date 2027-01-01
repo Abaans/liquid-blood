@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the liquid-blood command and the agent skill, both in your home folder.
-#   curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Abaans/liquid-blood/main/install.sh -o /tmp/liquid-blood.sh && sh /tmp/liquid-blood.sh
 # LIQUID_BLOOD_PREFIX  where to put it, ~/.local unless you say otherwise
 # LIQUID_BLOOD_SKILL=0 leaves your agents alone
 set -eu
